@@ -39,6 +39,100 @@ namespace PuckMusicPlayer.Import
         /// <summary>One fetcher for every lookup, so the per-service rate limits hold across them.</summary>
         private static readonly GameWebFetcher SharedFetcher = new GameWebFetcher();
 
+        private static readonly Lazy<SongRemover> SharedRemover = new Lazy<SongRemover>(
+            () => new SongRemover(ResolveMusicDirectory(), Path.Combine(Plugin.ModDirectory, "Removed")),
+            LazyThreadSafetyMode.ExecutionAndPublication);
+
+        /// <summary>Removes songs into MusicPlayer/Removed, where they can be restored for a week.</summary>
+        public static SongRemover Remover => SharedRemover.Value;
+
+        /// <summary>
+        /// Removes a song, logging what happened. Never throws. A song whose file is open
+        /// (it's playing) is moved as soon as the game lets go of it.
+        /// </summary>
+        public static RemoveOutcome RemoveSong(string songId)
+        {
+            try
+            {
+                RemoveOutcome outcome = Remover.Remove(songId);
+                switch (outcome)
+                {
+                    case RemoveOutcome.Removed:
+                        Plugin.Log.Info("Removed \"" + songId + "\" (it can be restored for " + SongRemover.KeepFor.TotalDays + " days)");
+                        break;
+                    case RemoveOutcome.Pending:
+                        Plugin.Log.Info("\"" + songId + "\" is in use; it will be removed once it stops playing");
+                        break;
+                    default:
+                        Plugin.Log.Warning("Can't remove \"" + songId + "\": its folder is gone");
+                        break;
+                }
+                return outcome;
+            }
+            catch (Exception e)
+            {
+                Plugin.Log.Exception("Removing \"" + songId + "\" failed", e);
+                return RemoveOutcome.NotFound;
+            }
+        }
+
+        /// <summary>Puts a removed song back. Returns its id, or null. Never throws.</summary>
+        public static string RestoreSong(string binName)
+        {
+            try
+            {
+                string id = Remover.Restore(binName);
+                if (id != null) Plugin.Log.Info("Restored \"" + id + "\"");
+                return id;
+            }
+            catch (Exception e)
+            {
+                Plugin.Log.Exception("Restoring \"" + binName + "\" failed", e);
+                return null;
+            }
+        }
+
+        /// <summary>Deletes removed songs for good: one, or all when binName is null. Never throws.</summary>
+        public static void DeleteRemovedForGood(string binName)
+        {
+            try
+            {
+                if (binName == null) Remover.PurgeAll();
+                else Remover.Purge(binName);
+            }
+            catch (Exception e)
+            {
+                Plugin.Log.Exception("Deleting removed songs failed", e);
+            }
+        }
+
+        private static void RetryRemovals()
+        {
+            if (!SharedRemover.IsValueCreated && !File.Exists(Path.Combine(Plugin.ModDirectory, "Removed", "pending.txt"))) return;
+            try
+            {
+                int done = Remover.RetryPending();
+                if (done > 0) Plugin.Log.Info("Removed " + done + " song(s) that were playing");
+            }
+            catch (Exception e)
+            {
+                Plugin.Log.Exception("Removing songs failed", e);
+            }
+        }
+
+        private static void PurgeOldRemovals()
+        {
+            try
+            {
+                int purged = Remover.PurgeRemovedBefore(DateTime.UtcNow - SongRemover.KeepFor);
+                if (purged > 0) Plugin.Log.Info("Deleted " + purged + " song(s) removed over a week ago");
+            }
+            catch (Exception e)
+            {
+                Plugin.Log.Exception("Cleaning up removed songs failed", e);
+            }
+        }
+
         /// <summary>Puck/MusicPlayer/Import: where players drop their mp3s.</summary>
         public static string ImportFolderPath => Path.Combine(Plugin.ModDirectory, "Import");
 
@@ -397,8 +491,10 @@ namespace PuckMusicPlayer.Import
             {
                 try
                 {
+                    PurgeOldRemovals();
                     while (!stopping)
                     {
+                        RetryRemovals();
                         try
                         {
                             ScanOnce();

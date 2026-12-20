@@ -19,6 +19,19 @@ namespace PuckMusicPlayer.Player.UI
         /// <summary>The import history version the IMPORT tab last drew, to redraw only on changes.</summary>
         private int drawnImportsVersion = -1;
 
+        /// <summary>The removed-songs version the tab last drew.</summary>
+        private int drawnRemovedVersion = -1;
+
+        /// <summary>The button that was clicked once and now asks to confirm (see ConfirmButton).</summary>
+        private string confirmKey;
+
+        /// <summary>When that question lapses, in Time.realtimeSinceStartup.</summary>
+        private float confirmUntil;
+
+        private const float ConfirmSeconds = 4f;
+
+        private static readonly Color DangerColor = new Color(0.8f, 0.25f, 0.22f, 1f);
+
         partial void OpenImportFolder()
         {
             ImportService.OpenImportFolder();
@@ -115,17 +128,169 @@ namespace PuckMusicPlayer.Player.UI
                 scroll.Add(ImportRecordRow(record.Time, record.FileName, record.Message, record.Succeeded, busy: false));
             }
 
-            // Redraw while this tab is showing and imports change. The scheduler pauses
-            // when the tab's elements are removed, so this costs nothing on other tabs.
+            RenderRemovedSongs(scroll);
+
+            // Redraw while this tab is showing and imports or removals change. The scheduler
+            // pauses when the tab's elements are removed, so this costs nothing on other tabs.
             drawnImportsVersion = ImportService.RecentImportsVersion;
+            drawnRemovedVersion = ImportService.Remover.Version;
             scroll.schedule.Execute(() =>
             {
-                if (ImportService.RecentImportsVersion != drawnImportsVersion)
+                if (ImportService.RecentImportsVersion != drawnImportsVersion || ImportService.Remover.Version != drawnRemovedVersion)
                 {
                     drawnImportsVersion = ImportService.RecentImportsVersion;
+                    drawnRemovedVersion = ImportService.Remover.Version;
                     MarkDirty();
                 }
             }).Every(500);
+        }
+
+        /// <summary>
+        /// The remove button for a song row. The first click turns it into "REMOVE?", and a
+        /// second click within a few seconds moves the song's folder to the removed-songs bin.
+        /// </summary>
+        private Button RemoveButton(string songId)
+        {
+            if (ImportService.Remover.IsPending(songId))
+            {
+                Button waiting = Ui.Button("REMOVING...", () => { }, size: 11);
+                waiting.tooltip = "This song is playing. It will be removed as soon as it stops.";
+                waiting.SetEnabled(false);
+                return waiting;
+            }
+            Button button = ConfirmButton("remove:" + songId, "REMOVE", "REMOVE?", () => ImportService.RemoveSong(songId));
+            button.tooltip = IsConfirming("remove:" + songId)
+                ? "Click again to remove this song. You can restore it from Add songs for a week."
+                : "Remove this song from your Music folder";
+            return button;
+        }
+
+        private bool IsConfirming(string key)
+        {
+            return confirmKey == key && Time.realtimeSinceStartup < confirmUntil;
+        }
+
+        /// <summary>
+        /// A button that asks before doing something it can't easily undo: the first click
+        /// shows <paramref name="confirmText"/> in red, and a second click within a few
+        /// seconds runs <paramref name="action"/>. Only one button asks at a time.
+        /// </summary>
+        private Button ConfirmButton(string key, string text, string confirmText, Action action)
+        {
+            bool confirming = IsConfirming(key);
+            Button button = Ui.Button(confirming ? confirmText : text, () =>
+            {
+                if (IsConfirming(key))
+                {
+                    confirmKey = null;
+                    action();
+                }
+                else
+                {
+                    confirmKey = key;
+                    confirmUntil = Time.realtimeSinceStartup + ConfirmSeconds;
+                }
+                MarkDirty();
+            }, size: 11);
+            if (confirming)
+            {
+                button.style.backgroundColor = DangerColor;
+                // Go back to the plain button once the question lapses.
+                button.schedule.Execute(() =>
+                {
+                    if (confirmKey == key) confirmKey = null;
+                    MarkDirty();
+                }).ExecuteLater((long)(ConfirmSeconds * 1000) + 50);
+            }
+            return button;
+        }
+
+        private void RenderRemovedSongs(VisualElement container)
+        {
+            List<RemovedSong> removed;
+            IReadOnlyList<string> pending;
+            try
+            {
+                removed = ImportService.Remover.List();
+                pending = ImportService.Remover.Pending;
+            }
+            catch (Exception e)
+            {
+                Plugin.Log.Warning("Could not list removed songs: " + e.Message);
+                return;
+            }
+
+            VisualElement header = Ui.Row();
+            header.style.marginTop = 12;
+            Label title = Ui.Label("Removed songs", 14, bold: true);
+            title.style.flexGrow = 1;
+            header.Add(title);
+            if (removed.Count > 0)
+            {
+                Button empty = ConfirmButton("empty-bin", "DELETE ALL", "DELETE ALL FOR GOOD?",
+                    () => ImportService.DeleteRemovedForGood(null));
+                empty.tooltip = "Delete every removed song's files now, instead of after a week";
+                header.Add(empty);
+            }
+            container.Add(header);
+
+            Label note = Ui.Label("Removed songs stay here for " + (int)SongRemover.KeepFor.TotalDays
+                + " days in case you change your mind, then their files are deleted.", 12, muted: true);
+            note.style.whiteSpace = WhiteSpace.Normal;
+            note.style.marginBottom = 4;
+            container.Add(note);
+
+            foreach (string songId in pending)
+            {
+                VisualElement row = RemovedRow(songId, "Will be removed when it stops playing");
+                string id = songId;
+                row.Add(Ui.Button("KEEP", () =>
+                {
+                    ImportService.Remover.CancelPending(id);
+                    MarkDirty();
+                }, size: 11));
+                container.Add(row);
+            }
+            if (removed.Count == 0 && pending.Count == 0)
+            {
+                container.Add(EmptyNote("No removed songs."));
+            }
+            foreach (RemovedSong song in removed)
+            {
+                VisualElement row = RemovedRow(song.DisplayName, "Removed " + song.RemovedUtc.ToLocalTime().ToString("MMM d, HH:mm"));
+                string binName = song.BinName;
+                Button restore = Ui.Button("RESTORE", () =>
+                {
+                    ImportService.RestoreSong(binName);
+                    MarkDirty();
+                }, selected: true, size: 11);
+                restore.tooltip = "Put this song back in your Music folder";
+                row.Add(restore);
+                Button delete = ConfirmButton("delete:" + binName, "DELETE", "DELETE FOR GOOD?",
+                    () => ImportService.DeleteRemovedForGood(binName));
+                delete.tooltip = "Delete this song's files for good";
+                delete.style.marginLeft = 4;
+                row.Add(delete);
+                container.Add(row);
+            }
+        }
+
+        private static VisualElement RemovedRow(string name, string detail)
+        {
+            VisualElement row = Ui.Row();
+            row.style.paddingLeft = 8;
+            row.style.paddingTop = 4;
+            row.style.paddingBottom = 4;
+            row.style.paddingRight = 4;
+            row.style.marginBottom = 2;
+            row.style.alignItems = Align.Center;
+            VisualElement text = Ui.Column();
+            text.style.flexGrow = 1;
+            text.style.flexShrink = 1;
+            text.Add(Ui.Label(name, 13, bold: true));
+            text.Add(Ui.Label(detail, 11, muted: true));
+            row.Add(text);
+            return row;
         }
 
         private static VisualElement ImportRecordRow(DateTime time, string fileName, string message, bool succeeded, bool busy)
