@@ -61,7 +61,7 @@ namespace PuckMusicPlayer.Import
         /// <summary>Splits "Artist - Title" file names, for files without tags.</summary>
         public static void GuessFromFileName(string fileName, out string artist, out string title)
         {
-            string name = Path.GetFileNameWithoutExtension(fileName ?? string.Empty).Trim();
+            string name = CleanDownloadName(Path.GetFileNameWithoutExtension(fileName ?? string.Empty));
             int split = name.IndexOf(" - ", StringComparison.Ordinal);
             if (split > 0 && split < name.Length - 3)
             {
@@ -73,6 +73,41 @@ namespace PuckMusicPlayer.Import
                 artist = null;
                 title = name.Length > 0 ? name : null;
             }
+        }
+
+        private static readonly Regex BitrateSuffix = new Regex(@"[\s_-]*\(?\d{2,3}\s?k(bps)?\)?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+        private static readonly Regex VideoNoise = new Regex(
+            @"\s*[\(\[]\s*(official\s+)?(music\s+|lyrics?\s+)?(video|audio|visuali[sz]er|lyrics?)(\s+video)?\s*[\)\]]"
+            + @"|\s*[\(\[]\s*(hd|hq|4k)\s*[\)\]]",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+        private static readonly Regex TrailingVideoWords = new Regex(
+            @"(\s+|\s*[-|]\s*)((official\s+)?(music\s+)?video|official\s+audio|lyrics?(\s+video)?|lyric\s+video|visuali[sz]er|audio|hd|hq|4k)$",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+        /// <summary>
+        /// Tidies names of files downloaded from video sites, so "Kesha - Die Young Lyrics_320k"
+        /// becomes "Kesha - Die Young": drops a bitrate suffix ("_320k", "128kbps"),
+        /// "(Official Video)" style brackets, and trailing "Lyrics", "Lyric Video", "Official Audio"...
+        /// Underscores between words become spaces.
+        /// </summary>
+        public static string CleanDownloadName(string name)
+        {
+            if (string.IsNullOrWhiteSpace(name)) return string.Empty;
+            string cleaned = name.Trim();
+            cleaned = BitrateSuffix.Replace(cleaned, string.Empty);
+            cleaned = VideoNoise.Replace(cleaned, string.Empty);
+            cleaned = cleaned.Replace('_', ' ').Trim();
+            // Several trailing words can stack up: "Lyrics Official Video".
+            for (int i = 0; i < 3; i++)
+            {
+                string next = TrailingVideoWords.Replace(cleaned, string.Empty).Trim();
+                if (next == cleaned || next.Length == 0) break;
+                cleaned = next;
+            }
+            cleaned = string.Join(" ", cleaned.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries));
+            return cleaned.Length > 0 ? cleaned : name.Trim();
         }
 
         /// <summary>Seconds as Puck's drop format, "m:ss.f" (e.g. 62.23 -> "1:02.2").</summary>
