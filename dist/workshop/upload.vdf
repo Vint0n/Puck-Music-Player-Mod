@@ -1,0 +1,33 @@
+"workshopitem"
+{
+	"appid"		"2994020"
+	"publishedfileid"		""
+	"contentfolder"		"/home/user/Puck-Music-Player-Mod/dist/workshop/content"
+	"previewfile"		"/home/user/Puck-Music-Player-Mod/dist/workshop/preview.png"
+	"visibility"		"0"
+	"title"		"Puck Music Player"
+	"description"		"[b]Your own music in Puck, just for you.[/b]
+
+Puck's music is picked by the server and is the same for everyone. Puck Music Player lets each player listen to their own songs instead, without changing anything for anyone else.
+
+[h2]Adding songs[/h2]
+Drop .mp3 or .ogg files into [b]Puck/MusicPlayer/Import/[/b], even while the game is running. Each one becomes a proper Puck song: the name, artist and album art come from the file, and the [b]drop[/b] (where goal music starts) is found automatically.
+
+[h2]Player[/h2]
+[list]
+[*]Play, pause, skip, previous, loop and shuffle
+[*]Create and edit playlists
+[*]Choose when music plays: always, like vanilla, only on goals, only in warmup, only in the menu, or any mix
+[*]Switch between your own music and the server's at any time
+[*]In-game panel and hotkeys
+[/list]
+
+[h2]Notes[/h2]
+[list]
+[*]Client-sided: other players aren't affected and the server needs nothing.
+[*]If you host a server, songs you import can be picked for everyone, like any song in your Music folder. Players who don't have a song hear nothing while it plays.
+[/list]
+
+Source, issues and changelog: https://github.com/Vint0n/Puck-Music-Player-Mod"
+	"changenote"		"v0.1.0"
+}
