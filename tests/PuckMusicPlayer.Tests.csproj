@@ -18,6 +18,8 @@
     <Compile Include="..\src\Import\SongInfoLookup.cs" Link="Import\SongInfoLookup.cs" />
     <!-- The player's game-independent code: queue, playlists and settings. -->
     <Compile Include="..\src\Player\Core\*.cs" Link="Player\Core\%(Filename)%(Extension)" />
+    <!-- Sharing: codes, packs and the peer-to-peer protocol. -->
+    <Compile Include="..\src\Share\*.cs" Link="Share\%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>
