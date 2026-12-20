@@ -1,5 +1,4 @@
 using System;
-using System.IO;
 using PuckMusicPlayer.Player.Game;
 using PuckMusicPlayer.Player.UI;
 
@@ -8,8 +7,8 @@ namespace PuckMusicPlayer.Player
     /// <summary>Starts and stops the music player. Called from <see cref="Plugin"/>.</summary>
     internal static class PlayerModule
     {
-        /// <summary>The mod's own folder, next to Puck's Music folder. The importer uses it too.</summary>
-        public static string Folder => Path.GetFullPath("MusicPlayer");
+        /// <summary>The mod's own folder (Puck/MusicPlayer), shared with the importer.</summary>
+        public static string Folder => Plugin.ModDirectory;
 
         private static MusicController controller;
 

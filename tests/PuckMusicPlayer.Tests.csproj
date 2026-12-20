@@ -1,25 +1,40 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!--
-    Unit tests for the player's pure logic (src/Player/Core), which has no Unity or game types,
-    so it runs on plain .NET without the game's DLLs. Run with: dotnet test tests
-  -->
+  <!-- Unit tests for the game-independent code. They run on plain .NET: dotnet test tests -->
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
-    <LangVersion>latest</LangVersion>
     <IsPackable>false</IsPackable>
+    <LangVersion>latest</LangVersion>
     <Nullable>disable</Nullable>
+    <PuckLibs Condition="'$(PuckLibs)' == ''">$(MSBuildThisFileDirectory)..\libs</PuckLibs>
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Include="../src/Player/Core/*.cs" Link="Core/%(Filename)%(Extension)" />
+    <!-- The importer's game-independent code, compiled in directly. -->
+    <Compile Include="..\src\Import\DropDetector.cs" Link="Import\DropDetector.cs" />
+    <Compile Include="..\src\Import\Id3Reader.cs" Link="Import\Id3Reader.cs" />
+    <Compile Include="..\src\Import\SongFolder.cs" Link="Import\SongFolder.cs" />
+    <Compile Include="..\src\Import\SongImporter.cs" Link="Import\SongImporter.cs" />
+    <!-- The player's game-independent code: queue, playlists and settings. -->
+    <Compile Include="..\src\Player\Core\*.cs" Link="Player\Core\%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
     <PackageReference Include="xunit" Version="2.9.2" />
     <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
-    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+    <!-- The game ships Newtonsoft.Json 13.0.2; the player's settings use it. -->
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.2" />
   </ItemGroup>
+
+  <!-- NLayer ships with Puck; with it, the tests can decode a real mp3 (see SampleSongTests). -->
+  <ItemGroup Condition="Exists('$(PuckLibs)\NLayer.dll')">
+    <Reference Include="NLayer">
+      <HintPath>$(PuckLibs)\NLayer.dll</HintPath>
+    </Reference>
+  </ItemGroup>
+  <PropertyGroup Condition="Exists('$(PuckLibs)\NLayer.dll')">
+    <DefineConstants>$(DefineConstants);HAS_NLAYER</DefineConstants>
+  </PropertyGroup>
 
 </Project>

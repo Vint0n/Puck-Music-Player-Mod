@@ -1,6 +1,8 @@
 using System;
+using System.IO;
 using HarmonyLib;
 using PuckMusicPlayer.Player;
+using PuckMusicPlayer.Import;
 
 namespace PuckMusicPlayer
 {
@@ -14,7 +16,12 @@ namespace PuckMusicPlayer
 
         internal static readonly Logger Log = new Logger("PuckMusicPlayer");
 
+        /// <summary>Puck/MusicPlayer: the import folder, settings and playlists live here.</summary>
+        public static string ModDirectory => Path.GetFullPath("./MusicPlayer");
+
         private Harmony harmony;
+
+        private ImportService importService;
 
         public bool OnEnable()
         {
@@ -27,13 +34,31 @@ namespace PuckMusicPlayer
                     OnDisable();
                     return false;
                 }
+                StartImporter();
                 Log.Info("Enabled");
                 return true;
             }
             catch (Exception e)
             {
                 Log.Exception("Failed to enable", e);
+                OnDisable();
                 return false;
+            }
+        }
+
+        /// <summary>The importer is optional: if it can't start, the player still works.</summary>
+        private void StartImporter()
+        {
+            try
+            {
+                importService = new ImportService(Log, ModDirectory, ImportService.ResolveMusicDirectory());
+                importService.Start();
+            }
+            catch (Exception e)
+            {
+                Log.Exception("Could not start the song importer", e);
+                importService?.Dispose();
+                importService = null;
             }
         }
 
@@ -43,6 +68,8 @@ namespace PuckMusicPlayer
             {
                 // Hand the music back to the game before the patches go.
                 PlayerModule.Disable();
+                importService?.Dispose();
+                importService = null;
                 harmony?.UnpatchSelf();
                 harmony = null;
                 Log.Info("Disabled");
