@@ -100,7 +100,6 @@ namespace PuckMusicPlayer.Player.UI
             {
                 return;
             }
-            container.Add(SectionTitle("Sharing"));
             ShareSettings settings = share.Settings;
             container.Add(ToggleRow("Let other players send me playlists",
                 "Players with the mod, in your server or on your Steam friends list, can offer you playlists and songs. Nothing is added unless you accept.",
