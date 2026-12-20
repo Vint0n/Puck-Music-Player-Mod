@@ -156,7 +156,7 @@ namespace PuckMusicPlayer.Player.Core
             {
                 warn?.Invoke("Could not read " + path + ": " + e.Message);
                 // Keep the broken file for the listener instead of overwriting it on the next save.
-                TryBackUp(path, warn);
+                JsonFiles.TryBackUp(path, warn);
             }
             Changed?.Invoke();
         }
@@ -189,19 +189,8 @@ namespace PuckMusicPlayer.Player.Core
             playlists.Add(new Playlist { Name = name, Songs = songs });
         }
 
-        private static void TryBackUp(string path, Action<string> warn)
-        {
-            try
-            {
-                File.Copy(path, path + ".broken", overwrite: true);
-            }
-            catch (Exception e)
-            {
-                warn?.Invoke("Could not back up " + path + ": " + e.Message);
-            }
-        }
-
-        private static string CleanName(string name)
+        /// <summary>The name as it will be stored: trimmed and cut to <see cref="MaxNameLength"/>.</summary>
+        public static string CleanName(string name)
         {
             name = (name ?? string.Empty).Trim();
             return name.Length > MaxNameLength ? name.Substring(0, MaxNameLength).TrimEnd() : name;

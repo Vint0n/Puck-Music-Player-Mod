@@ -73,7 +73,8 @@ namespace PuckMusicPlayer.Player.UI
 
         public bool IsOpen => isOpen;
 
-        public bool IsRebinding => rebindSetter != null;
+        /// <summary>True while a hotkey is being rebound, and on the frame it was, so the new key doesn't also fire.</summary>
+        public bool IsRebinding => rebindSetter != null || rebindEndedFrame == Time.frameCount;
 
         protected override bool ShouldBeVisible => isOpen;
 
@@ -132,9 +133,21 @@ namespace PuckMusicPlayer.Player.UI
             return false;
         }
 
+        private static bool IsWithin(VisualElement element, VisualElement ancestor)
+        {
+            for (; element != null; element = element.parent)
+            {
+                if (element == ancestor)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
         protected override bool HandleCancel()
         {
-            if (IsRebinding || rebindEndedFrame == Time.frameCount)
+            if (IsRebinding)
             {
                 EndRebind();
                 return true;
@@ -256,6 +269,10 @@ namespace PuckMusicPlayer.Player.UI
             RenderSource();
             RenderTransport();
             RenderTabs();
+            // Rebuilding the lists would reset their scroll and the name box's focus, so carry them over.
+            Dictionary<string, Vector2> scroll = new Dictionary<string, Vector2>();
+            content.Query<ScrollView>().ForEach(view => scroll[view.name] = view.scrollOffset);
+            bool nameFocused = IsWithin(View?.panel?.focusController?.focusedElement as VisualElement, nameField);
             content.Clear();
             switch (tab)
             {
@@ -268,6 +285,18 @@ namespace PuckMusicPlayer.Player.UI
                 case Tab.Hotkeys:
                     RenderHotkeys();
                     break;
+            }
+            content.Query<ScrollView>().ForEach(view =>
+            {
+                if (scroll.TryGetValue(view.name, out Vector2 offset))
+                {
+                    // Restore after layout, once the content has a size to scroll in.
+                    view.schedule.Execute(() => view.scrollOffset = offset);
+                }
+            });
+            if (nameFocused && nameField.panel != null)
+            {
+                nameField.schedule.Execute(() => nameField.Focus());
             }
             RenderNowPlaying();
         }
@@ -333,6 +362,7 @@ namespace PuckMusicPlayer.Player.UI
             columns.Add(left);
 
             ScrollView list = Ui.ScrollView();
+            list.name = "PlaylistList";
             left.Add(list);
             list.Add(PlaylistRow(PlayerSettings.BuiltInPlaylistName, controller.LibrarySongs().Count));
             foreach (Playlist playlist in controller.Playlists.Playlists)
@@ -431,6 +461,8 @@ namespace PuckMusicPlayer.Player.UI
             right.Add(header);
 
             ScrollView songs = Ui.ScrollView();
+            // One scroll position per list, so switching playlists starts at the top.
+            songs.name = (addingSongs ? "Add:" : "Songs:") + viewedPlaylist;
             right.Add(songs);
 
             if (addingSongs && playlist != null)
@@ -541,16 +573,7 @@ namespace PuckMusicPlayer.Player.UI
                 ShowPlaylistMessage(error, true);
                 return;
             }
-            bool wasActive = string.Equals(controller.Settings.ActivePlaylist, playlist.Name, StringComparison.OrdinalIgnoreCase);
-            if (wasActive)
-            {
-                controller.Settings.ActivePlaylist = nameField.value.Trim();
-            }
-            controller.Playlists.Rename(playlist, nameField.value);
-            if (wasActive)
-            {
-                controller.Settings.ActivePlaylist = playlist.Name;
-            }
+            controller.RenamePlaylist(playlist, nameField.value);
             viewedPlaylist = playlist.Name;
             ShowPlaylistMessage("Renamed to " + playlist.Name, false);
         }

@@ -89,6 +89,34 @@ namespace PuckMusicPlayer.Player.Core
                 index = order.IndexOf(current);
                 return;
             }
+            if (current != null && !seen.Contains(current))
+            {
+                // The current song was removed: carry on with the song that would have come after it.
+                string successor = null;
+                for (int offset = 1; offset < order.Count && successor == null; offset++)
+                {
+                    string id = order[(index + offset) % order.Count];
+                    if (seen.Contains(id))
+                    {
+                        successor = id;
+                    }
+                }
+                RebuildOrder(null);
+                if (successor != null)
+                {
+                    if (shuffle)
+                    {
+                        order.Remove(successor);
+                        order.Insert(0, successor);
+                        index = -1;
+                    }
+                    else
+                    {
+                        index = order.IndexOf(successor) - 1;
+                    }
+                }
+                return;
+            }
             RebuildOrder(current);
         }
 

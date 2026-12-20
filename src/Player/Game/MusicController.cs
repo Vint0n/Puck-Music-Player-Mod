@@ -378,6 +378,8 @@ namespace PuckMusicPlayer.Player.Game
 
         public void OnLibraryChanged()
         {
+            // Song objects are reused while their files are unchanged (SongLibrary.ReuseLoadedSong),
+            // so a different instance below really means the playing song was removed or replaced.
             RebuildQueue();
             Song song = NowPlaying;
             if (song != null && Library.Find(song.Id) != song)
@@ -514,6 +516,18 @@ namespace PuckMusicPlayer.Player.Game
         {
             if (Library?.Find(songId) == null)
             {
+                // Gone from the library since the queue was built: count it like a song that failed to load.
+                RebuildQueue();
+                loadFailures++;
+                if (loadFailures >= Math.Max(Queue.Count, 1))
+                {
+                    loadFailures = 0;
+                    Stop();
+                }
+                else
+                {
+                    Advance(false);
+                }
                 return;
             }
             GameAccess.Apply(Music, songId, position, playing, true, ++sequence);
@@ -523,7 +537,8 @@ namespace PuckMusicPlayer.Player.Game
 
         private void Stop()
         {
-            stopped = true;
+            // With an empty queue this isn't the end of a playlist: music starts again as soon as songs appear.
+            stopped = !Queue.IsEmpty;
             Music.ClearPlayback();
             RaiseChanged();
         }
@@ -545,6 +560,11 @@ namespace PuckMusicPlayer.Player.Game
             }
             else
             {
+                if (stopped)
+                {
+                    // The playlist ran out: play starts it again.
+                    Queue.Next(false);
+                }
                 Resume();
             }
             RaiseChanged();
@@ -557,11 +577,7 @@ namespace PuckMusicPlayer.Player.Game
             {
                 manualOverride = true;
             }
-            if (stopped)
-            {
-                stopped = false;
-                Queue.Next(false);
-            }
+            stopped = false;
         }
 
         public void Next()
@@ -622,7 +638,6 @@ namespace PuckMusicPlayer.Player.Game
                 return;
             }
             Resume();
-            stopped = false;
             PlaySong(songId, 0f, true);
         }
 
@@ -640,6 +655,24 @@ namespace PuckMusicPlayer.Player.Game
                 }
             }
             RaiseChanged();
+        }
+
+        /// <summary>Renames a playlist, keeping it the active one if it was.</summary>
+        public bool RenamePlaylist(Playlist playlist, string name)
+        {
+            bool wasActive = playlist != null && string.Equals(Settings.ActivePlaylist, playlist.Name, StringComparison.OrdinalIgnoreCase);
+            string previous = Settings.ActivePlaylist;
+            if (wasActive)
+            {
+                // Set first: the rename's Changed event rebuilds the queue from the active playlist.
+                Settings.ActivePlaylist = PlaylistStore.CleanName(name);
+            }
+            if (Playlists.Rename(playlist, name))
+            {
+                return true;
+            }
+            Settings.ActivePlaylist = previous;
+            return false;
         }
 
         public void SetShuffle(bool shuffle)

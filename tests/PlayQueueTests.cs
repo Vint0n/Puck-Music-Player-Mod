@@ -96,13 +96,20 @@ public class PlayQueueTests
     }
 
     [Fact]
-    public void RemovingTheCurrentSongStartsFromTheTop()
+    public void RemovingTheCurrentSongContinuesWithTheNextOne()
     {
         PlayQueue queue = Queue();
-        queue.Next(false);
-        queue.SetSongs(new[] { "b", "c" });
-        Assert.Null(queue.Current);
-        Assert.Equal("b", queue.Next(false));
+        queue.Select("b");
+        queue.SetSongs(new[] { "a", "c", "d" });
+        Assert.Equal("c", queue.Next(false));
+
+        PlayQueue shuffled = Queue(shuffle: true);
+        shuffled.Next(false);
+        string current = shuffled.Current;
+        string after = shuffled.Order[1];
+        shuffled.SetSongs(Songs.Where(id => id != current));
+        Assert.Equal(after, shuffled.Next(false));
+        Assert.Equal(3, shuffled.Order.Distinct().Count());
     }
 
     [Fact]

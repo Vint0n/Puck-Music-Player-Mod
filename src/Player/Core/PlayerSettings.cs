@@ -157,6 +157,7 @@ namespace PuckMusicPlayer.Player.Core
             catch (Exception e)
             {
                 warn?.Invoke("Could not read " + path + ", using defaults: " + e.Message);
+                JsonFiles.TryBackUp(path, warn);
             }
             return new PlayerSettings();
         }
@@ -189,6 +190,19 @@ namespace PuckMusicPlayer.Player.Core
 
     internal static class JsonFiles
     {
+        /// <summary>Keeps an unreadable file as .broken, so the next save doesn't throw the listener's edits away.</summary>
+        public static void TryBackUp(string path, Action<string> warn)
+        {
+            try
+            {
+                File.Copy(path, path + ".broken", overwrite: true);
+            }
+            catch (Exception e)
+            {
+                warn?.Invoke("Could not back up " + path + ": " + e.Message);
+            }
+        }
+
         /// <summary>Writes to a temporary file first, so a crash mid-write never leaves a half-written file.</summary>
         public static void WriteAtomically(string path, string contents)
         {

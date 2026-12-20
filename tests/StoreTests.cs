@@ -90,6 +90,16 @@ public class StoreTests
     }
 
     [Fact]
+    public void BrokenSettingsFileIsBackedUp()
+    {
+        string path = Path.Combine(TempFolder(), "settings.json");
+        File.WriteAllText(path, "{ \"source\": \"Nope\" }");
+        PlayerSettings settings = PlayerSettings.Load(path, null);
+        Assert.Equal(MusicSource.MyMusic, settings.Source);
+        Assert.True(File.Exists(path + ".broken"));
+    }
+
+    [Fact]
     public void PartialSettingsFileKeepsDefaults()
     {
         string folder = TempFolder();
