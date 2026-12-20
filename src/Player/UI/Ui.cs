@@ -89,6 +89,50 @@ namespace PuckMusicPlayer.Player.UI
             return button;
         }
 
+        /// <summary>A pill of options where exactly one is selected, like a segmented control.</summary>
+        public static VisualElement Segmented(params (string Label, bool Selected, Action OnClick)[] options)
+        {
+            VisualElement group = Row();
+            group.style.backgroundColor = new Color(1f, 1f, 1f, 0.08f);
+            SetRadius(group.style, 16f);
+            SetPadding(group.style, 3f);
+            foreach ((string label, bool selected, Action onClick) in options)
+            {
+                Button button = Button(label, onClick, selected, 12);
+                SetRadius(button.style, 13f);
+                button.style.marginRight = 0;
+                if (!selected)
+                {
+                    button.style.backgroundColor = Color.clear;
+                    button.RegisterCallback<PointerLeaveEvent>(_ => button.style.backgroundColor = Color.clear);
+                }
+                group.Add(button);
+            }
+            return group;
+        }
+
+        /// <summary>An on/off switch. It only shows the state: the row around it handles the click.</summary>
+        public static VisualElement Switch(bool on)
+        {
+            VisualElement track = new VisualElement { pickingMode = PickingMode.Ignore };
+            track.style.width = 40;
+            track.style.height = 22;
+            track.style.flexShrink = 0;
+            track.style.marginLeft = 12;
+            track.style.backgroundColor = on ? AccentColor : new Color(1f, 1f, 1f, 0.2f);
+            SetRadius(track.style, 11f);
+            VisualElement knob = new VisualElement { pickingMode = PickingMode.Ignore };
+            knob.style.position = Position.Absolute;
+            knob.style.width = 16;
+            knob.style.height = 16;
+            knob.style.top = 3;
+            knob.style.left = on ? 21 : 3;
+            knob.style.backgroundColor = Color.white;
+            SetRadius(knob.style, 8f);
+            track.Add(knob);
+            return track;
+        }
+
         public static TextField TextField(string placeholder)
         {
             TextField field = new TextField { maxLength = Core.PlaylistStore.MaxNameLength };
