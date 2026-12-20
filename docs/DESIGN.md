@@ -77,7 +77,15 @@ and goals through `GoalScored`. That's all a client-side player needs.
   - `song.mp3` / `song.ogg`: a copy of the file. The original is deleted afterwards.
   - `song.json`: `artist`, `name` and `drop`.
   - `cover.jpg` / `cover.png`: the embedded front cover (ID3 `APIC`), or an image with the same
-    name next to the audio file (`My Song.jpg` beside `My Song.mp3`).
+    name next to the audio file (`My Song.jpg` beside `My Song.mp3`), or one found online (below).
+  - `link` in `song.json`: a Spotify link found online.
+- **Online lookup** (`SongInfoLookup`, on by default, `importer.json` -> `lookUpOnline`): services that
+  need no account or key. iTunes Search finds the track (600x600 art and an Apple Music link), with
+  Deezer search as a fallback. Odesli (song.link) turns that link into the Spotify track. A result is
+  only used when its title and artist match ours, ignoring "(feat. ...)", "- Remastered" and accents,
+  since a wrong cover is worse than none. If no Spotify track turns up, the link is a Spotify search
+  for "artist title". Requests are spaced per service (Odesli allows 10 a minute), and any failure
+  just means the song is imported without it.
 - The folder is built in `Puck/MusicPlayer/.staging/` and moved into `Music` in one step, so Puck
   never loads a half-written song. If `Music` is on another drive (`--musicPath`), the folder is
   built in place and the audio file is renamed into place last.

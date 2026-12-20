@@ -15,12 +15,19 @@ This mod lets each player listen to their own music instead:
 
 ## Adding songs
 
-Drop `.mp3` or `.ogg` files into `Puck/MusicPlayer/Import/` (the mod creates it on first run), even
+Open the music player panel, go to the **IMPORT** tab and press **OPEN IMPORT FOLDER**, or open
+`Puck/MusicPlayer/Import/` yourself (the mod creates it on first run). Drop `.mp3` or `.ogg` files in, even
 while the game is running. A few seconds later each one is in `Puck/Music/` as a proper song:
 
 - the name and artist come from the file's tags, or from a file name like `Artist - Title.mp3`;
-- the album art comes from the file, or from an image with the same name next to it;
+- the album art comes from the file, or from an image with the same name next to it, or else it's
+  looked up online (iTunes, then Deezer);
+- a **Spotify link** is looked up online (via song.link), so the player can link to the song;
 - the **drop** (where goal music starts) is found automatically: the biggest build-up-and-drop in the song.
+
+The online lookups send the song's artist and title to those services. Turn them off in the
+IMPORT tab ("Find missing covers and Spotify links online") if you'd rather not. The same tab can
+also fill in covers and links for songs you already have, and lists recent imports.
 
 Files that can't be imported end up in `Import/Failed/` with a note saying why. `Puck/Logs/Puck.log`
 lists every import.

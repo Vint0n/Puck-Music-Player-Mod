@@ -32,7 +32,199 @@ namespace PuckMusicPlayer.Import
             FailedDirectory = Path.Combine(ImportDirectory, "Failed");
             MusicDirectory = musicDirectory;
             StagingDirectory = Path.Combine(modDirectory, ".staging");
-            importer = new SongImporter(musicDirectory, StagingDirectory, GameAudioDecoder.Open);
+            importer = new SongImporter(musicDirectory, StagingDirectory, GameAudioDecoder.Open,
+                new SongInfoLookup(SharedFetcher), () => ImportSettings.LookUpOnline);
+        }
+
+        /// <summary>One fetcher for every lookup, so the per-service rate limits hold across them.</summary>
+        private static readonly GameWebFetcher SharedFetcher = new GameWebFetcher();
+
+        /// <summary>Puck/MusicPlayer/Import: where players drop their mp3s.</summary>
+        public static string ImportFolderPath => Path.Combine(Plugin.ModDirectory, "Import");
+
+        /// <summary>
+        /// Opens the import folder in the system file browser, creating it first if needed.
+        /// For buttons: call on the main thread. Never throws; problems go to the log.
+        /// </summary>
+        public static void OpenImportFolder()
+        {
+            try
+            {
+                string path = ImportFolderPath;
+                Directory.CreateDirectory(path);
+                if (UnityEngine.Application.platform == UnityEngine.RuntimePlatform.WindowsPlayer)
+                {
+                    // Explorer copes with spaces and brackets ("Program Files (x86)") that file:// URLs trip on.
+                    System.Diagnostics.Process.Start("explorer.exe", "\"" + path + "\"");
+                }
+                else
+                {
+                    UnityEngine.Application.OpenURL(new Uri(path + Path.DirectorySeparatorChar).AbsoluteUri);
+                }
+            }
+            catch (Exception e)
+            {
+                Plugin.Log.Warning("Could not open the import folder: " + e.Message);
+            }
+        }
+
+        // ---------------------------------------------------------------- Existing songs
+
+        private static int fillingLibrary;
+
+        /// <summary>True while <see cref="FindMissingInfoForLibrary"/> is running.</summary>
+        public static bool IsFindingMissingInfo => Volatile.Read(ref fillingLibrary) == 1;
+
+        /// <summary>
+        /// For every song in the Music folder without a cover or a link, looks them up online and
+        /// saves what it finds, on a background thread. Results show up in <see cref="RecentImports"/>.
+        /// Odesli allows about 10 requests a minute, so a big library takes a while.
+        /// Returns false if a run is already going.
+        /// </summary>
+        public static bool FindMissingInfoForLibrary(string musicDirectory)
+        {
+            if (Interlocked.CompareExchange(ref fillingLibrary, 1, 0) != 0) return false;
+            var thread = new Thread(() =>
+            {
+                int updated = 0, checkedCount = 0;
+                try
+                {
+                    var lookup = new SongInfoLookup(SharedFetcher);
+                    foreach (string folder in Directory.GetDirectories(musicDirectory).OrderBy(f => f, StringComparer.OrdinalIgnoreCase))
+                    {
+                        if (folder.EndsWith(Path.DirectorySeparatorChar + ".staging", StringComparison.Ordinal)) continue;
+                        checkedCount++;
+                        try
+                        {
+                            string message = FillMissingInfo(lookup, folder);
+                            if (message != null)
+                            {
+                                updated++;
+                                Record(Path.GetFileName(folder), true, message);
+                            }
+                        }
+                        catch (Exception e)
+                        {
+                            Record(Path.GetFileName(folder), false, "Couldn't update: " + e.Message);
+                        }
+                    }
+                    Record("Music folder", true, $"Checked {checkedCount} songs, added covers or links to {updated}.");
+                }
+                catch (Exception e)
+                {
+                    Record("Music folder", false, "Stopped looking up songs: " + e.Message);
+                }
+                finally
+                {
+                    Volatile.Write(ref fillingLibrary, 0);
+                    Interlocked.Increment(ref recordsVersion);
+                }
+            })
+            { IsBackground = true, Name = "PuckMusicPlayer Lookup" };
+            Interlocked.Increment(ref recordsVersion);
+            thread.Start();
+            return true;
+        }
+
+        /// <summary>Adds a missing cover and link to one song folder. Returns what changed, or null.</summary>
+        private static string FillMissingInfo(SongInfoLookup lookup, string folder)
+        {
+            string[] files = Directory.GetFiles(folder);
+            bool hasCover = files.Any(IsCoverFile);
+            string jsonPath = SongFolder.JsonPath(folder);
+            string json = jsonPath != null ? File.ReadAllText(jsonPath) : string.Empty;
+            bool hasLink = !string.IsNullOrEmpty(SongFolder.ReadField(json, "link"));
+            if (hasCover && hasLink) return null;
+
+            string artist = SongFolder.ReadField(json, "artist");
+            string title = SongFolder.ReadField(json, "name");
+            if (string.IsNullOrWhiteSpace(artist) || string.IsNullOrWhiteSpace(title))
+            {
+                SongFolder.GuessFromFileName(Path.GetFileName(folder) + ".mp3", out string guessedArtist, out string guessedTitle);
+                artist = string.IsNullOrWhiteSpace(artist) ? guessedArtist : artist;
+                title = string.IsNullOrWhiteSpace(title) ? guessedTitle : title;
+            }
+
+            SongInfo info = lookup.Find(artist, title, wantCover: !hasCover, wantLink: !hasLink);
+            if (info == null) return null;
+
+            var changes = new List<string>();
+            if (!hasCover && info.CoverData != null)
+            {
+                File.WriteAllBytes(Path.Combine(folder, "cover" + info.CoverExtension), info.CoverData);
+                changes.Add("cover from " + info.Source);
+            }
+            if (!hasLink && info.SpotifyLink != null)
+            {
+                // Renames the json, so Puck reloads the song. A new cover file alone does that too.
+                SongFolder.SetField(folder, "link", info.SpotifyLink);
+                changes.Add(info.IsSpotifyTrack ? "Spotify link" : "Spotify search link");
+            }
+            return changes.Count > 0 ? "Added " + string.Join(" and ", changes) : null;
+        }
+
+        private static bool IsCoverFile(string path)
+        {
+            string extension = Path.GetExtension(path);
+            return string.Equals(extension, ".jpg", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(extension, ".jpeg", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(extension, ".png", StringComparison.OrdinalIgnoreCase);
+        }
+
+        // ---------------------------------------------------------------- Recent imports
+
+        public sealed class ImportRecord
+        {
+            public DateTime Time { get; set; }
+
+            public string FileName { get; set; }
+
+            public bool Succeeded { get; set; }
+
+            /// <summary>One line for the player panel, e.g. "Imported as beke - 001deeper: drop 1:02.2, cover from iTunes, Spotify link".</summary>
+            public string Message { get; set; }
+        }
+
+        private const int MaxRecords = 20;
+        private static readonly LinkedList<ImportRecord> Records = new LinkedList<ImportRecord>();
+        private static int recordsVersion;
+
+        /// <summary>Bumped whenever <see cref="RecentImports"/> changes, so a panel can redraw only then.</summary>
+        public static int RecentImportsVersion => Volatile.Read(ref recordsVersion);
+
+        /// <summary>The latest imports and failures, newest first. Safe from any thread.</summary>
+        public static List<ImportRecord> RecentImports()
+        {
+            lock (Records)
+            {
+                return new List<ImportRecord>(Records);
+            }
+        }
+
+        private static void Record(string fileName, bool succeeded, string message)
+        {
+            lock (Records)
+            {
+                Records.AddFirst(new ImportRecord { Time = DateTime.Now, FileName = fileName, Succeeded = succeeded, Message = message });
+                while (Records.Count > MaxRecords) Records.RemoveLast();
+            }
+            Interlocked.Increment(ref recordsVersion);
+        }
+
+        /// <summary>The file being imported right now, or null. Safe from any thread.</summary>
+        public static string CurrentlyImporting => Volatile.Read(ref currentlyImporting);
+
+        private static string currentlyImporting;
+
+        private static string Describe(ImportResult result)
+        {
+            var parts = new List<string>
+            {
+                result.DropSeconds.HasValue ? "drop " + SongFolder.FormatDrop(result.DropSeconds.Value) : "no drop found",
+                result.HasCover ? "cover from " + result.CoverSource : "no cover",
+            };
+            if (result.Link != null) parts.Add(result.LinkIsTrack ? "Spotify link" : "Spotify search link");
+            return "Imported as \"" + result.SongId + "\": " + string.Join(", ", parts);
         }
 
         private string StagingDirectory { get; }
@@ -306,6 +498,8 @@ namespace PuckMusicPlayer.Import
                 string name = Path.GetFileName(file);
                 Log.Info("Importing " + name);
                 ImportResult result;
+                Volatile.Write(ref currentlyImporting, name);
+                Interlocked.Increment(ref recordsVersion);
                 try
                 {
                     result = service.importer.Import(file);
@@ -313,13 +507,20 @@ namespace PuckMusicPlayer.Import
                 catch (Exception e)
                 {
                     Log.Error("Could not import " + name + ": " + e.Message);
+                    Record(name, false, "Couldn't import: " + e.Message + " (moved to Import/Failed)");
                     MoveToFailed(file, snapshot, e.Message);
                     return;
                 }
+                finally
+                {
+                    Volatile.Write(ref currentlyImporting, null);
+                    Interlocked.Increment(ref recordsVersion);
+                }
 
                 seen.Remove(file);
-                string drop = result.DropSeconds.HasValue ? SongFolder.FormatDrop(result.DropSeconds.Value) : "none found";
-                Log.Info($"Imported {name} as \"{result.SongId}\" (drop {drop}, cover {(result.HasCover ? "yes" : "no")})");
+                string summary = Describe(result);
+                Log.Info(name + ": " + summary);
+                Record(name, true, summary);
                 if (File.Exists(file))
                 {
                     Log.Warning("Could not remove " + name + " from the import folder after importing it");

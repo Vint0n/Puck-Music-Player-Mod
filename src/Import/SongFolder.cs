@@ -105,14 +105,16 @@ namespace PuckMusicPlayer.Import
         /// </summary>
         public static string SetDrop(string songFolder, double? dropSeconds)
         {
-            string current = Directory.GetFiles(songFolder)
-                .Where(f => string.Equals(Path.GetExtension(f), ".json", StringComparison.OrdinalIgnoreCase))
-                .OrderBy(f => f, StringComparer.Ordinal)
-                .FirstOrDefault();
+            return SetField(songFolder, "drop", dropSeconds.HasValue ? FormatDrop(dropSeconds.Value) : null);
+        }
 
+        /// <summary>Like <see cref="SetDrop"/>, for any string field ("link", "name", ...).</summary>
+        public static string SetField(string songFolder, string key, string value)
+        {
+            string current = JsonPath(songFolder);
             string json = current != null
-                ? WithDrop(File.ReadAllText(current), dropSeconds)
-                : Json(null, Path.GetFileName(songFolder), null, dropSeconds);
+                ? WithField(File.ReadAllText(current), key, value)
+                : WithField(Json(null, Path.GetFileName(songFolder), null, null), key, value);
 
             string next = current != null && string.Equals(Path.GetFileName(current), "song.json", StringComparison.OrdinalIgnoreCase)
                 ? "info.json"
@@ -123,15 +125,42 @@ namespace PuckMusicPlayer.Import
             return nextPath;
         }
 
-        private static readonly Regex DropField = new Regex("\"drop\"\\s*:\\s*(\"(?:[^\"\\\\]|\\\\.)*\"|null|-?[0-9.]+)", RegexOptions.CultureInvariant);
+        /// <summary>The json Puck reads for a song folder (the first .json by name), or null.</summary>
+        public static string JsonPath(string songFolder)
+        {
+            return Directory.GetFiles(songFolder)
+                .Where(f => string.Equals(Path.GetExtension(f), ".json", StringComparison.OrdinalIgnoreCase))
+                .OrderBy(f => f, StringComparer.Ordinal)
+                .FirstOrDefault();
+        }
+
+        /// <summary>Reads one string field from song json text, or null.</summary>
+        public static string ReadField(string json, string key)
+        {
+            Match match = FieldPattern(key).Match(json ?? string.Empty);
+            if (!match.Success || !match.Groups[1].Value.StartsWith("\"", StringComparison.Ordinal)) return null;
+            string quoted = match.Groups[1].Value;
+            return Regex.Unescape(quoted.Substring(1, quoted.Length - 2));
+        }
+
+        private static Regex FieldPattern(string key)
+        {
+            return new Regex("\"" + Regex.Escape(key) + "\"\\s*:\\s*(\"(?:[^\"\\\\]|\\\\.)*\"|null|-?[0-9.]+)", RegexOptions.CultureInvariant);
+        }
 
         /// <summary>Returns <paramref name="json"/> with its "drop" field set, replaced or removed.</summary>
         public static string WithDrop(string json, double? dropSeconds)
         {
-            Match match = DropField.Match(json);
-            if (dropSeconds.HasValue)
+            return WithField(json, "drop", dropSeconds.HasValue ? FormatDrop(dropSeconds.Value) : null);
+        }
+
+        /// <summary>Returns <paramref name="json"/> with a string field set, replaced, or (with null) removed.</summary>
+        public static string WithField(string json, string key, string value)
+        {
+            Match match = FieldPattern(key).Match(json);
+            if (value != null)
             {
-                string field = "\"drop\": \"" + FormatDrop(dropSeconds.Value) + "\"";
+                string field = "\"" + key + "\": \"" + EscapeJson(value) + "\"";
                 if (match.Success) return json.Substring(0, match.Index) + field + json.Substring(match.Index + match.Length);
 
                 int close = json.LastIndexOf('}');
