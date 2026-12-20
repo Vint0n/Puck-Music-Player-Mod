@@ -1,0 +1,779 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using PuckMusicPlayer.Player.Core;
+using UnityEngine;
+
+namespace PuckMusicPlayer.Player.Game
+{
+    /// <summary>
+    /// The client-side player. While the source is "My music" it takes over the game's MusicPlayback:
+    /// the Harmony patches stop the game from following the server, and this class decides what plays,
+    /// when, and from where. Nothing is sent to the server, so other players are unaffected.
+    /// </summary>
+    internal class MusicController : MonoBehaviour
+    {
+        /// <summary>Seconds into a song after which "previous" restarts the song instead.</summary>
+        private const float RestartThresholdSeconds = 3f;
+
+        /// <summary>How long a goal waits for the server's own drop timing before estimating it.</summary>
+        private const float GoalTimingWaitSeconds = 0.35f;
+
+        /// <summary>A server music update older than this doesn't count as the goal's drop timing.</summary>
+        private const float GoalTimingMaxAgeSeconds = 0.5f;
+
+        /// <summary>
+        /// Estimate for when the replay reaches the goal, after the score phase ends. Vanilla times the drop to
+        /// that moment. With default settings (9 s replay, 4 s score phase, goal slow motion) it is about 4.3 s.
+        /// </summary>
+        private const float ReplayLeadSeconds = 4.3f;
+
+        private const float SaveDelaySeconds = 1f;
+
+        public static MusicController Instance { get; private set; }
+
+        /// <summary>True while the player, not the server, decides what plays. Read by the patches.</summary>
+        public static bool InControl => Instance != null && Instance.inControl;
+
+        public PlayerSettings Settings { get; private set; }
+
+        public PlaylistStore Playlists { get; } = new PlaylistStore();
+
+        public PlayQueue Queue { get; } = new PlayQueue();
+
+        /// <summary>Raised when the queue, playlists, settings or the current song change, for the panel.</summary>
+        public event Action Changed;
+
+        private string folder;
+        private AudioManager manager;
+        private bool inControl;
+
+        private bool userPaused;
+        private bool manualOverride;
+        private bool stopped;
+        private PlayContext? lastContext;
+        private GamePhase lastPhase;
+
+        private uint sequence;
+        private bool awaitingLoad;
+        private int loadFailures;
+        private bool songEnded;
+
+        private bool goalPending;
+        private float goalPendingSince;
+        private float? serverSecondsUntilDrop;
+        private float serverDropTimingAt = float.NegativeInfinity;
+        private MusicState lastServerState;
+
+        private string resumeSongId;
+        private float resumePosition;
+
+        private float saveDueAt = float.PositiveInfinity;
+
+        public static string SettingsPath(string folder) => Path.Combine(folder, "settings.json");
+
+        public static string PlaylistsPath(string folder) => Path.Combine(folder, "playlists.json");
+
+        public static MusicController Create(string folder)
+        {
+            GameObject host = new GameObject("PuckMusicPlayer");
+            DontDestroyOnLoad(host);
+            MusicController controller = host.AddComponent<MusicController>();
+            controller.Load(folder);
+            Instance = controller;
+            return controller;
+        }
+
+        private void Load(string folder)
+        {
+            this.folder = folder;
+            Settings = PlayerSettings.Load(SettingsPath(folder), Plugin.Log.Warning);
+            Playlists.Load(PlaylistsPath(folder), Plugin.Log.Warning);
+            Queue.Shuffle = Settings.Shuffle;
+            Queue.Loop = Settings.Loop;
+            Playlists.Changed += OnPlaylistsChanged;
+        }
+
+        /// <summary>Hands the music back to the game and saves. Called before the patches are removed.</summary>
+        public void Shutdown()
+        {
+            if (inControl)
+            {
+                ReleaseControl();
+            }
+            SaveNow();
+            Playlists.Changed -= OnPlaylistsChanged;
+            if (Instance == this)
+            {
+                Instance = null;
+            }
+            Destroy(gameObject);
+        }
+
+        // ---------------------------------------------------------------- Game state
+
+        public AudioManager Manager
+        {
+            get
+            {
+                if (manager == null)
+                {
+                    manager = FindAnyObjectByType<AudioManager>();
+                }
+                return manager;
+            }
+        }
+
+        private MusicPlayback Music => Manager?.Music;
+
+        private SongLibrary Library => Manager?.Library;
+
+        /// <summary>The song the game is playing (or has paused), or null.</summary>
+        public Song NowPlaying => GlobalStateManager.MusicPlaybackState.Song;
+
+        public bool IsPlaying => GlobalStateManager.MusicPlaybackState.IsPlaying;
+
+        public float Position => Music?.Position ?? 0f;
+
+        public float Length => Music != null ? GameAccess.Length(Music) : 0f;
+
+        public PlayContext CurrentContext
+        {
+            get
+            {
+                AudioManager audioManager = Manager;
+                if (audioManager == null || !audioManager.IsServerDriven)
+                {
+                    return PlayContext.MainMenu;
+                }
+                switch (GlobalStateManager.GameState.Phase)
+                {
+                    case GamePhase.None:
+                    case GamePhase.Warmup:
+                        return PlayContext.Warmup;
+                    case GamePhase.BlueScore:
+                    case GamePhase.RedScore:
+                    case GamePhase.Replay:
+                        return PlayContext.Goals;
+                    case GamePhase.Play:
+                        return PlayContext.DuringPlay;
+                    default:
+                        return PlayContext.Breaks;
+                }
+            }
+        }
+
+        /// <summary>True when "when to play" allows music right now.</summary>
+        public bool ContextAllows => Settings.PlayWhen.Allows(CurrentContext);
+
+        private bool DesiredPlaying => !stopped && !userPaused && (ContextAllows || manualOverride);
+
+        /// <summary>Why nothing is playing, for the panel, or null if it should be playing.</summary>
+        public string SilenceReason
+        {
+            get
+            {
+                if (Settings.Source != MusicSource.MyMusic)
+                {
+                    return null;
+                }
+                if (Library == null || !Library.HasSongs)
+                {
+                    return "No songs in the Music folder";
+                }
+                if (Queue.IsEmpty)
+                {
+                    return "This playlist has no songs";
+                }
+                if (stopped)
+                {
+                    return "Reached the end of the playlist";
+                }
+                if (userPaused)
+                {
+                    return "Paused";
+                }
+                if (!ContextAllows && !manualOverride)
+                {
+                    return "Muted here by your \"When to play\" setting";
+                }
+                return null;
+            }
+        }
+
+        // ---------------------------------------------------------------- Frame loop
+
+        private void Update()
+        {
+            try
+            {
+                Tick();
+            }
+            catch (Exception e)
+            {
+                Plugin.Log.Exception("Music player update failed", e);
+            }
+            if (Time.realtimeSinceStartup >= saveDueAt)
+            {
+                SaveNow();
+            }
+        }
+
+        private void Tick()
+        {
+            AudioManager audioManager = Manager;
+            if (audioManager == null || ApplicationManager.IsDedicatedGameServer)
+            {
+                return;
+            }
+            bool wantControl = Settings.Source == MusicSource.MyMusic;
+            if (wantControl != inControl)
+            {
+                if (wantControl)
+                {
+                    TakeControl();
+                }
+                else
+                {
+                    ReleaseControl();
+                }
+            }
+            if (!inControl)
+            {
+                return;
+            }
+
+            PlayContext context = CurrentContext;
+            if (context != lastContext)
+            {
+                // A manual "play" lasts until the listener moves on to another part of the game.
+                manualOverride = false;
+                lastContext = context;
+                RaiseChanged();
+            }
+
+            GamePhase phase = audioManager.IsServerDriven ? GlobalStateManager.GameState.Phase : GamePhase.None;
+            if (phase != lastPhase)
+            {
+                lastPhase = phase;
+                if (phase == GamePhase.BlueScore || phase == GamePhase.RedScore)
+                {
+                    BeginGoal();
+                }
+                else
+                {
+                    goalPending = false;
+                }
+            }
+            if (goalPending && Time.realtimeSinceStartup - goalPendingSince >= GoalTimingWaitSeconds)
+            {
+                ResolveGoal();
+            }
+
+            if (songEnded)
+            {
+                songEnded = false;
+                Advance(true);
+            }
+            CheckLoad();
+            Reconcile();
+        }
+
+        /// <summary>Makes the game's playback match what the player wants: playing, paused, or a song started.</summary>
+        private void Reconcile()
+        {
+            MusicPlayback music = Music;
+            if (GameAccess.IsLoading(music))
+            {
+                return;
+            }
+            bool desired = DesiredPlaying;
+            Song song = NowPlaying;
+            if (song == null)
+            {
+                if (desired && !Queue.IsEmpty)
+                {
+                    PlayQueueCurrentOrNext();
+                }
+                return;
+            }
+            if (IsPlaying != desired && GameAccess.IsReady(music))
+            {
+                GameAccess.Apply(music, song.Id, music.Position, desired, false, ++sequence);
+            }
+        }
+
+        private void CheckLoad()
+        {
+            if (!awaitingLoad || GameAccess.IsLoading(Music))
+            {
+                return;
+            }
+            awaitingLoad = false;
+            if (GameAccess.IsReady(Music))
+            {
+                loadFailures = 0;
+                RaiseChanged();
+                return;
+            }
+            loadFailures++;
+            Plugin.Log.Warning("Could not play " + (Queue.Current ?? "a song") + ", skipping it");
+            if (loadFailures >= Math.Max(Queue.Count, 1))
+            {
+                loadFailures = 0;
+                Plugin.Log.Error("None of the songs in this playlist could be played");
+                Stop();
+                return;
+            }
+            Advance(false);
+        }
+
+        // ---------------------------------------------------------------- Taking over from the game
+
+        private void TakeControl()
+        {
+            inControl = true;
+            lastContext = null;
+            lastPhase = GamePhase.None;
+            stopped = false;
+            RebuildQueue();
+            Song song = NowPlaying;
+            bool keepSong = song != null && !Manager.IsServerDriven && Queue.Select(song.Id);
+            if (!keepSong)
+            {
+                Music.ClearPlayback();
+            }
+            Plugin.Log.Info("Playing your own music");
+            RaiseChanged();
+        }
+
+        private void ReleaseControl()
+        {
+            inControl = false;
+            goalPending = false;
+            awaitingLoad = false;
+            MusicPlayback music = Music;
+            if (music != null)
+            {
+                music.ResetAppliedState();
+                if (Manager.IsServerDriven)
+                {
+                    music.Client_ApplyForcedMusicState(Manager.MusicState.Value);
+                }
+                else
+                {
+                    music.SelectNextSong();
+                }
+            }
+            Plugin.Log.Info("Following the server's music");
+            RaiseChanged();
+        }
+
+        // ---------------------------------------------------------------- Calls from the patches
+
+        public void OnSongEnded()
+        {
+            songEnded = true;
+        }
+
+        public void OnLibraryChanged()
+        {
+            RebuildQueue();
+            Song song = NowPlaying;
+            if (song != null && Library.Find(song.Id) != song)
+            {
+                // The playing song was removed or its files changed.
+                if (Library.Find(song.Id) != null)
+                {
+                    PlaySong(song.Id, Position, IsPlaying);
+                }
+                else
+                {
+                    Advance(false);
+                }
+            }
+            RaiseChanged();
+        }
+
+        public void OnServerState(MusicState state)
+        {
+            bool jumped = state.PositionSequence != lastServerState.PositionSequence;
+            lastServerState = state;
+            if (!jumped || !state.IsPlaying || Library == null)
+            {
+                return;
+            }
+            // When the server jumps to a song's drop, its position tells us exactly when the drop is due.
+            Song song = Library.Find(state.SongId.ToString());
+            if (song?.DropPosition is float drop && drop > state.Position)
+            {
+                serverSecondsUntilDrop = drop - state.Position;
+                serverDropTimingAt = Time.realtimeSinceStartup;
+                if (goalPending)
+                {
+                    ResolveGoal();
+                }
+            }
+        }
+
+        public void BeforeNetworkSpawn()
+        {
+            resumeSongId = NowPlaying?.Id;
+            resumePosition = Position;
+        }
+
+        public void AfterNetworkSpawn()
+        {
+            // Joining a server clears the game's playback. Carry on where the song was instead.
+            if (NowPlaying == null && resumeSongId != null && Library.Find(resumeSongId) != null)
+            {
+                PlaySong(resumeSongId, resumePosition, DesiredPlaying);
+            }
+            resumeSongId = null;
+        }
+
+        // ---------------------------------------------------------------- Goals
+
+        private void BeginGoal()
+        {
+            if (!Settings.PlayWhen.Goals || !Settings.JumpToDropOnGoals || userPaused)
+            {
+                return;
+            }
+            goalPending = true;
+            goalPendingSince = Time.realtimeSinceStartup;
+            if (serverSecondsUntilDrop.HasValue && goalPendingSince - serverDropTimingAt <= GoalTimingMaxAgeSeconds)
+            {
+                // The server's drop arrived just before the phase change.
+                ResolveGoal();
+            }
+        }
+
+        private void ResolveGoal()
+        {
+            goalPending = false;
+            float now = Time.realtimeSinceStartup;
+            float secondsUntilDrop;
+            if (serverSecondsUntilDrop.HasValue && now - serverDropTimingAt <= GoalTimingMaxAgeSeconds + GoalTimingWaitSeconds)
+            {
+                secondsUntilDrop = serverSecondsUntilDrop.Value - (now - serverDropTimingAt);
+            }
+            else
+            {
+                // GameState.Tick counts the whole seconds left in the score phase.
+                secondsUntilDrop = GlobalStateManager.GameState.Tick + 0.5f + ReplayLeadSeconds;
+            }
+            serverSecondsUntilDrop = null;
+
+            Song current = NowPlaying;
+            string target = null;
+            if (current != null && current.Id == Queue.Current && current.DropPosition is float currentDrop && Position < currentDrop)
+            {
+                target = current.Id;
+            }
+            else
+            {
+                target = Queue.FindFromCurrent(id => Library.Find(id)?.DropPosition != null, includeCurrent: false);
+                if (target == null && current?.DropPosition != null && current.Id == Queue.Current)
+                {
+                    target = current.Id; // The only song with a drop: play its drop again.
+                }
+            }
+            if (target == null)
+            {
+                return; // No song in this playlist has a drop; the music just carries on.
+            }
+            Queue.JumpTo(target);
+            stopped = false;
+            PlaySong(target, Library.Find(target).DropPosition.Value - secondsUntilDrop, true);
+        }
+
+        // ---------------------------------------------------------------- Playback
+
+        private void PlayQueueCurrentOrNext()
+        {
+            string id = Queue.Current ?? Queue.Next(false);
+            if (id != null)
+            {
+                PlaySong(id, 0f, DesiredPlaying);
+            }
+        }
+
+        private void Advance(bool ended)
+        {
+            string next = Queue.Next(ended);
+            if (next == null)
+            {
+                Stop();
+                return;
+            }
+            PlaySong(next, 0f, DesiredPlaying);
+        }
+
+        private void PlaySong(string songId, float position, bool playing)
+        {
+            if (Library?.Find(songId) == null)
+            {
+                return;
+            }
+            GameAccess.Apply(Music, songId, position, playing, true, ++sequence);
+            awaitingLoad = true;
+            RaiseChanged();
+        }
+
+        private void Stop()
+        {
+            stopped = true;
+            Music.ClearPlayback();
+            RaiseChanged();
+        }
+
+        // ---------------------------------------------------------------- Listener actions
+
+        public bool CanControl => inControl;
+
+        public void TogglePlayPause()
+        {
+            if (!inControl)
+            {
+                return;
+            }
+            if (DesiredPlaying)
+            {
+                userPaused = true;
+                manualOverride = false;
+            }
+            else
+            {
+                Resume();
+            }
+            RaiseChanged();
+        }
+
+        private void Resume()
+        {
+            userPaused = false;
+            if (!ContextAllows)
+            {
+                manualOverride = true;
+            }
+            if (stopped)
+            {
+                stopped = false;
+                Queue.Next(false);
+            }
+        }
+
+        public void Next()
+        {
+            if (!inControl)
+            {
+                return;
+            }
+            stopped = false;
+            Advance(false);
+        }
+
+        public void Previous()
+        {
+            if (!inControl)
+            {
+                return;
+            }
+            Song song = NowPlaying;
+            if (song != null && Position > RestartThresholdSeconds)
+            {
+                Seek(0f);
+                return;
+            }
+            stopped = false;
+            string id = Queue.Previous();
+            if (id != null)
+            {
+                PlaySong(id, 0f, DesiredPlaying);
+            }
+        }
+
+        public void Seek(float position)
+        {
+            Song song = NowPlaying;
+            if (!inControl || song == null || GameAccess.IsLoading(Music))
+            {
+                return;
+            }
+            PlaySong(song.Id, Mathf.Clamp(position, 0f, Math.Max(Length - 0.5f, 0f)), DesiredPlaying);
+        }
+
+        /// <summary>Plays a song picked from a playlist, making that playlist the active one.</summary>
+        public void PlayFromPlaylist(string playlistName, string songId)
+        {
+            if (!inControl)
+            {
+                return;
+            }
+            if (!string.Equals(Settings.ActivePlaylist, playlistName, StringComparison.OrdinalIgnoreCase))
+            {
+                Settings.ActivePlaylist = playlistName;
+                RebuildQueue();
+                SaveSoon();
+            }
+            if (!Queue.Select(songId))
+            {
+                return;
+            }
+            Resume();
+            stopped = false;
+            PlaySong(songId, 0f, true);
+        }
+
+        public void SetActivePlaylist(string playlistName)
+        {
+            Settings.ActivePlaylist = playlistName;
+            RebuildQueue();
+            SaveSoon();
+            if (inControl)
+            {
+                stopped = false;
+                if (NowPlaying == null || Queue.Current != NowPlaying.Id)
+                {
+                    Advance(false);
+                }
+            }
+            RaiseChanged();
+        }
+
+        public void SetShuffle(bool shuffle)
+        {
+            Settings.Shuffle = shuffle;
+            Queue.Shuffle = shuffle;
+            SaveSoon();
+            RaiseChanged();
+        }
+
+        public void CycleLoop()
+        {
+            Settings.Loop = Settings.Loop == LoopMode.All ? LoopMode.One : Settings.Loop == LoopMode.One ? LoopMode.Off : LoopMode.All;
+            Queue.Loop = Settings.Loop;
+            SaveSoon();
+            RaiseChanged();
+        }
+
+        public void SetSource(MusicSource source)
+        {
+            if (Settings.Source == source)
+            {
+                return;
+            }
+            Settings.Source = source;
+            SaveSoon();
+            // Tick hands over on the next frame, in one place.
+            RaiseChanged();
+        }
+
+        public void SetContext(PlayContext context, bool allowed)
+        {
+            Settings.PlayWhen.Set(context, allowed);
+            SaveSoon();
+            RaiseChanged();
+        }
+
+        public void ApplyPreset(ContextPreset preset)
+        {
+            Settings.PlayWhen.Apply(preset);
+            SaveSoon();
+            RaiseChanged();
+        }
+
+        public void SetJumpToDrop(bool value)
+        {
+            Settings.JumpToDropOnGoals = value;
+            SaveSoon();
+            RaiseChanged();
+        }
+
+        public void SaveSoon()
+        {
+            saveDueAt = Math.Min(saveDueAt, Time.realtimeSinceStartup + SaveDelaySeconds);
+        }
+
+        // ---------------------------------------------------------------- Playlists and the library
+
+        /// <summary>Every playable song in the library, sorted by artist and name.</summary>
+        public List<Song> LibrarySongs()
+        {
+            List<Song> songs = new List<Song>(Library?.Songs ?? (IReadOnlyList<Song>)Array.Empty<Song>());
+            songs.Sort((a, b) => string.Compare(DisplayName(a), DisplayName(b), StringComparison.OrdinalIgnoreCase));
+            return songs;
+        }
+
+        public Song FindSong(string songId) => Library?.Find(songId);
+
+        public static string DisplayName(Song song)
+        {
+            return string.IsNullOrEmpty(song.Artist) ? song.Name : song.Artist + " - " + song.Name;
+        }
+
+        /// <summary>The song ids of a playlist, the built-in one included, in playlist order.</summary>
+        public List<string> SongIdsOf(string playlistName)
+        {
+            if (PlaylistStore.IsBuiltIn(playlistName))
+            {
+                return LibrarySongs().ConvertAll(song => song.Id);
+            }
+            return new List<string>(Playlists.Find(playlistName)?.Songs ?? new List<string>());
+        }
+
+        private void RebuildQueue()
+        {
+            if (!PlaylistStore.IsBuiltIn(Settings.ActivePlaylist) && Playlists.Find(Settings.ActivePlaylist) == null)
+            {
+                Settings.ActivePlaylist = PlayerSettings.BuiltInPlaylistName;
+            }
+            List<string> ids = SongIdsOf(Settings.ActivePlaylist);
+            ids.RemoveAll(id => Library?.Find(id) == null);
+            Queue.SetSongs(ids);
+        }
+
+        private void OnPlaylistsChanged()
+        {
+            RebuildQueue();
+            SaveSoon();
+            RaiseChanged();
+        }
+
+        private void SaveNow()
+        {
+            saveDueAt = float.PositiveInfinity;
+            if (folder == null || Settings == null)
+            {
+                return;
+            }
+            try
+            {
+                Settings.Save(SettingsPath(folder));
+                Playlists.Save(PlaylistsPath(folder));
+            }
+            catch (Exception e)
+            {
+                Plugin.Log.Exception("Could not save the music player settings", e);
+            }
+        }
+
+        private void OnApplicationQuit()
+        {
+            SaveNow();
+        }
+
+        private void RaiseChanged()
+        {
+            try
+            {
+                Changed?.Invoke();
+            }
+            catch (Exception e)
+            {
+                Plugin.Log.Exception("Music player panel failed to refresh", e);
+            }
+        }
+    }
+}
