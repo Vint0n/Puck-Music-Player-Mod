@@ -54,6 +54,7 @@ namespace PuckMusicPlayer.Player
                 Plugin.Log.Exception("Could not stop the music player cleanly", e);
             }
             controller = null;
+            Thumbnails.Clear();
         }
     }
 }
