@@ -1,0 +1,11 @@
+"workshopitem"
+{
+	"appid"		"2994020"
+	"publishedfileid"		"{ITEM_ID}"
+	"contentfolder"		"{CONTENT}"
+	"previewfile"		"{PREVIEW}"
+	"visibility"		"0"
+	"title"		"Puck Music Player"
+	"description"		"{DESCRIPTION}"
+	"changenote"		"v{VERSION}"
+}
