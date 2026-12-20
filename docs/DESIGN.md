@@ -154,6 +154,33 @@ Presets: **Always** (everything on), **Vanilla** (everything but *During play*),
 - Saved as JSON in `Puck/MusicPlayer/` (`settings.json`, `playlists.json`).
 - An in-game panel built with Unity UI Toolkit (the game's UI framework), plus rebindable hotkeys.
 
+### 5. Sharing (`src/Share/`)
+Three ways, all using the same matching: a shared song is found in the listener's library by folder name, else by
+artist and title with case, accents and punctuation ignored (`SongKey`, `LibraryMatcher`).
+
+- **Share code** (`ShareCode`): the playlist's songs as compact json (`[artist, name, drop, link, id]`), deflated, in
+  url-safe base64, after `PMP1-`. No audio, so 25 songs fit in a Discord message. Pasting builds the playlist from the
+  songs the listener has; the rest go in `share.json` (`PendingSongs`) and are added when a matching song turns up.
+- **Song pack** (`SongPack`, `Zip`): a zip with `puck-music-pack.json` (the playlist) and each song folder as it is in
+  `Puck/Music`, so drops and covers come along. The mod writes and reads zips itself (stored entries; deflated ones
+  from other tools are read too) so it stays one DLL. Zips dropped in `Import/` are installed by `ShareService` on its
+  own thread; the importer ignores zips. A folder in the zip with one mp3 or ogg is a song folder; loose mp3s are put
+  in `Import/` for the importer. Songs the listener has are skipped. Entry paths are never trusted (`..`, absolute
+  paths and `__MACOSX` are ignored; folder names go through the same sanitising as imports).
+- **Direct send** (`ShareProtocol`, `SteamShareTransport`): Steam's `ISteamNetworkingMessages`, relayed by Steam, on
+  the mod's own channel. Puck's game traffic uses Unity Transport, not this API, and the game server is not involved,
+  so it works on vanilla servers and between friends in the menus.
+  1. Every 10 s the mod says `Hello` to players in the server and Steam friends playing Puck. Those who answer have the mod.
+  2. `Offer`: the playlist with each song's json fields and audio size. The receiver's panel shows it, with how many
+     songs are new to them.
+  3. `Accept` lists the songs wanted (empty: just the playlist), or `Decline`. Nothing is sent before that.
+  4. Per song: `FileStart` (json, cover, then audio) and 64 KB `Chunk`s, reliable and in order. Each file is checked
+     against the size offered and caps (200 MB audio, 64 KB json, 16 MB cover); file names are fixed by the receiver.
+     A song is built in `.share-staging/` and moved into `Puck/Music` when complete. `Done` ends it; then the playlist is made.
+  Offers expire after 3 minutes and a stalled transfer fails after 45 s. Steam sessions are accepted only from
+  friends and players in the same server (settings: off, or friends only). Steam's default 256 KB/s send cap is
+  raised to 4 MB/s, which is safe because Puck doesn't use these sockets.
+
 ## Caveats
 - **Hosting:** if a player hosts a server, their imported songs are in their `Puck/Music`, so the
   server can pick them for everyone. Players who don't have those songs hear nothing for that song.

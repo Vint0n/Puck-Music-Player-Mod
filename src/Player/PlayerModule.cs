@@ -26,6 +26,7 @@ namespace PuckMusicPlayer.Player
             {
                 controller = MusicController.Create(Folder);
                 PlayerPanel panel = PlayerPanel.Create(controller.gameObject, controller);
+                StartSharing(panel);
                 MiniPlayer.Create(controller.gameObject, controller, panel);
                 HotkeyListener.Create(controller.gameObject, controller, panel);
                 Plugin.Log.Info("Music player started. Settings are in " + Folder);
@@ -36,6 +37,20 @@ namespace PuckMusicPlayer.Player
                 Plugin.Log.Exception("Could not start the music player", e);
                 Disable();
                 return false;
+            }
+        }
+
+        /// <summary>Sharing is optional: if it can't start, the player still works.</summary>
+        private static void StartSharing(PlayerPanel panel)
+        {
+            try
+            {
+                Share.Game.ShareService share = Share.Game.ShareService.Create(controller.gameObject, controller);
+                panel.AttachSharing(share);
+            }
+            catch (Exception e)
+            {
+                Plugin.Log.Exception("Could not start sharing", e);
             }
         }
 

@@ -129,7 +129,8 @@ namespace PuckMusicPlayer.Share
 
         public const double IdleTimeout = 45;
 
-        public const int MaxOfferSongs = SongPack.MaxSongs;
+        /// <summary>Most songs in one offer: the offer is one Steam message, which holds at most 512 KB.</summary>
+        public const int MaxOfferSongs = 1000;
 
         private const int MaxMessageBytes = 512 * 1024;
 
@@ -362,6 +363,7 @@ namespace PuckMusicPlayer.Share
                         }
                         playlist.Name = Clean(playlist.Name, Player.Core.PlaylistStore.MaxNameLength);
                         playlist.Songs.RemoveAll(s => s == null);
+                        playlist.Songs.ForEach(s => s.Sanitize());
                         if (!peers.TryGetValue(peer, out Peer known))
                         {
                             peers[peer] = known = new Peer { Id = peer, Name = "A player", LastSeen = clock() };

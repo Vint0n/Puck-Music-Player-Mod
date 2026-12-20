@@ -84,6 +84,11 @@ namespace PuckMusicPlayer.Share
             {
                 throw new FormatException("That share code is incomplete. Copy all of it and try again.");
             }
+            catch (Exception e) when (!(e is FormatException) && !(e is OutOfMemoryException))
+            {
+                // Deflate needs the runtime's native zlib.
+                throw new FormatException("Could not unpack the share code (" + e.GetType().Name + ").");
+            }
             if (json.Length > MaxJsonBytes)
             {
                 throw new FormatException("That share code is too big.");
@@ -140,7 +145,7 @@ namespace PuckMusicPlayer.Share
         internal static SharedPlaylist FromCompactJson(string json)
         {
             JObject root = JObject.Parse(json);
-            SharedPlaylist playlist = new SharedPlaylist { Name = (string)root["n"] ?? "Shared playlist" };
+            SharedPlaylist playlist = new SharedPlaylist { Name = SharedSong.Clean(root["n"]?.Type == JTokenType.String ? (string)root["n"] : null, 40) ?? "Shared playlist" };
             if (root["s"] is JArray songs)
             {
                 foreach (JToken token in songs)
@@ -161,6 +166,7 @@ namespace PuckMusicPlayer.Share
                     {
                         song.Id = string.IsNullOrEmpty(song.Artist) ? song.Name : song.Artist + " - " + song.Name;
                     }
+                    song.Sanitize();
                     if (song.Name != null || song.Id != null)
                     {
                         playlist.Songs.Add(song);

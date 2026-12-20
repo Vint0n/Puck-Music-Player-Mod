@@ -30,6 +30,42 @@ namespace PuckMusicPlayer.Share
         [JsonProperty("size", DefaultValueHandling = DefaultValueHandling.Ignore)]
         public long Size { get; set; }
 
+        /// <summary>
+        /// Tidies a song that came from another player: no control characters or rich-text brackets in the
+        /// text the panel shows, sane lengths, and only http(s) links.
+        /// </summary>
+        public void Sanitize()
+        {
+            Id = Clean(Id, 200);
+            Artist = Clean(Artist, 200);
+            Name = Clean(Name, 200);
+            Drop = Clean(Drop, 16);
+            Uri uri;
+            if (Link != null && (Link.Length > 500 || !Uri.TryCreate(Link, UriKind.Absolute, out uri) || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)))
+            {
+                Link = null;
+            }
+            if (Size < 0)
+            {
+                Size = 0;
+            }
+        }
+
+        public static string Clean(string text, int max)
+        {
+            if (text == null)
+            {
+                return null;
+            }
+            StringBuilder sb = new StringBuilder(Math.Min(text.Length, max));
+            foreach (char c in text.Trim())
+            {
+                if (sb.Length >= max) break;
+                if (!char.IsControl(c) && c != '<' && c != '>') sb.Append(c);
+            }
+            return sb.Length == 0 ? null : sb.ToString();
+        }
+
         /// <summary>"Artist - Name", or the id, for lists.</summary>
         [JsonIgnore]
         public string DisplayName
