@@ -152,6 +152,19 @@ namespace PuckMusicPlayer.Tests
         }
 
         [Fact]
+        public void ABinFolderWithoutItsMarkerIsStillListedAndRestorable()
+        {
+            Directory.CreateDirectory(Path.Combine(bin, "Lost"));
+            File.WriteAllBytes(Path.Combine(bin, "Lost", "song.mp3"), new byte[] { 1 });
+            var remover = new SongRemover(music, bin);
+
+            RemovedSong entry = Assert.Single(remover.List());
+            Assert.Equal("Lost", entry.SongId);
+            Assert.Equal("Lost", remover.Restore("Lost"));
+            Assert.True(File.Exists(Path.Combine(music, "Lost", "song.mp3")));
+        }
+
+        [Fact]
         public void VersionChangesWithTheBin()
         {
             AddSong("Song");

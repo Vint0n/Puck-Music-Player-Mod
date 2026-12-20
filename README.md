@@ -26,8 +26,12 @@ while the game is running. A few seconds later each one is in `Puck/Music/` as a
 - the **drop** (where goal music starts) is found automatically: the biggest build-up-and-drop in the song.
 
 The online lookups send the song's artist and title to those services. Turn them off in the
-IMPORT tab ("Find missing covers and Spotify links online") if you'd rather not. The same tab can
+Add songs page or in Settings ("Find missing covers and Spotify links online") if you'd rather not. The Add songs page can
 also fill in covers and links for songs you already have, and lists recent imports.
+
+To remove a song, click the trash icon on its row, then click again to confirm. Its files move
+to `Puck/MusicPlayer/Removed/`, and you can restore it from the Add songs page for a week before
+they're deleted. Removing the song that's playing takes effect when it stops.
 
 Files that can't be imported end up in `Import/Failed/` with a note saying why. `Puck/Logs/Puck.log`
 lists every import.

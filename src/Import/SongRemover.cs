@@ -187,15 +187,15 @@ namespace PuckMusicPlayer.Import
                 Directory.CreateDirectory(musicDirectory);
                 string songId = SongFolder.UniqueName(musicDirectory, entry.SongId);
                 string marker = Path.Combine(folder, MarkerName);
-                string markerText = File.ReadAllText(marker);
-                File.Delete(marker);
+                string markerText = File.Exists(marker) ? File.ReadAllText(marker) : null;
+                if (markerText != null) File.Delete(marker);
                 try
                 {
                     MoveDirectory(folder, Path.Combine(musicDirectory, songId));
                 }
                 catch
                 {
-                    TryWrite(marker, markerText);
+                    if (markerText != null) TryWrite(marker, markerText);
                     throw;
                 }
                 version++;
@@ -348,24 +348,24 @@ namespace PuckMusicPlayer.Import
 
         private static RemovedSong ReadEntry(string folder)
         {
+            if (!Directory.Exists(folder)) return null;
             string marker = Path.Combine(folder, MarkerName);
-            if (!File.Exists(marker)) return null;
-            string[] lines;
+            string binName = Path.GetFileName(folder);
+            string songId = binName;
+            DateTime removed = Directory.GetLastWriteTimeUtc(folder);
+            // The marker can be missing if writing it failed; the folder's name and time still do.
             try
             {
-                lines = File.ReadAllLines(marker);
+                string[] lines = File.Exists(marker) ? File.ReadAllLines(marker) : new string[0];
+                if (lines.Length > 0 && IsSafeName(lines[0].Trim())) songId = lines[0].Trim();
+                if (lines.Length > 1 && DateTime.TryParse(lines[1].Trim(), CultureInfo.InvariantCulture,
+                        DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out DateTime parsed))
+                {
+                    removed = parsed;
+                }
             }
             catch (IOException)
             {
-                return null;
-            }
-            string binName = Path.GetFileName(folder);
-            string songId = lines.Length > 0 && IsSafeName(lines[0].Trim()) ? lines[0].Trim() : binName;
-            DateTime removed = File.GetLastWriteTimeUtc(marker);
-            if (lines.Length > 1 && DateTime.TryParse(lines[1].Trim(), CultureInfo.InvariantCulture,
-                    DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out DateTime parsed))
-            {
-                removed = parsed;
             }
 
             string artist = null, title = null;

@@ -145,24 +145,42 @@ namespace PuckMusicPlayer.Player.UI
             }).Every(500);
         }
 
+        partial void RenderSongRowExtras(VisualElement row, Song song)
+        {
+            row.Add(RemoveButton(song.Id));
+        }
+
         /// <summary>
-        /// The remove button for a song row. The first click turns it into "REMOVE?", and a
-        /// second click within a few seconds moves the song's folder to the removed-songs bin.
+        /// The trash button for a song row. The first click turns it into a red "Click again",
+        /// and a second click within a few seconds moves the song's folder to the
+        /// removed-songs bin, where it can be restored for a week.
         /// </summary>
-        private Button RemoveButton(string songId)
+        private VisualElement RemoveButton(string songId)
         {
             if (ImportService.Remover.IsPending(songId))
             {
-                Button waiting = Ui.Button("REMOVING...", () => { }, size: 11);
-                waiting.tooltip = "This song is playing. It will be removed as soon as it stops.";
+                Button waiting = Ui.Button("Removing...", () => { }, size: 11);
+                waiting.tooltip = "This song is playing. It will be removed from your files as soon as it stops.";
                 waiting.SetEnabled(false);
                 return waiting;
             }
-            Button button = ConfirmButton("remove:" + songId, "REMOVE", "REMOVE?", () => ImportService.RemoveSong(songId));
-            button.tooltip = IsConfirming("remove:" + songId)
-                ? "Click again to remove this song. You can restore it from Add songs for a week."
-                : "Remove this song from your Music folder";
-            return button;
+            string key = "remove:" + songId;
+            if (IsConfirming(key))
+            {
+                Button confirm = ConfirmButton(key, "Click again", "Click again", () =>
+                {
+                    ImportService.RemoveSong(songId);
+                    Thumbnails.Clear();
+                });
+                confirm.tooltip = "Click again to remove this song from your files. You can restore it from Add songs for a week.";
+                return confirm;
+            }
+            return Icons.Button(IconKind.Trash, () =>
+            {
+                confirmKey = key;
+                confirmUntil = Time.realtimeSinceStartup + ConfirmSeconds;
+                MarkDirty();
+            }, "Remove from your files", 28);
         }
 
         private bool IsConfirming(string key)
@@ -262,6 +280,7 @@ namespace PuckMusicPlayer.Player.UI
                 Button restore = Ui.Button("RESTORE", () =>
                 {
                     ImportService.RestoreSong(binName);
+                    Thumbnails.Clear();
                     MarkDirty();
                 }, selected: true, size: 11);
                 restore.tooltip = "Put this song back in your Music folder";
