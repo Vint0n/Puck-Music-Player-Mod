@@ -31,11 +31,9 @@ namespace PuckMusicPlayer.Import
         /// <summary>Where the cover came from: "file", "image next to it", "iTunes", "Deezer", or null for none.</summary>
         public string CoverSource { get; set; }
 
-        /// <summary>The Spotify link written to song.json, or null.</summary>
+        /// <summary>The Spotify (search) link written to song.json, or null.</summary>
         public string Link { get; set; }
 
-        /// <summary>True when <see cref="Link"/> is the track itself rather than a Spotify search.</summary>
-        public bool LinkIsTrack { get; set; }
     }
 
     /// <summary>
@@ -108,10 +106,9 @@ namespace PuckMusicPlayer.Import
             }
 
             string link = null;
-            bool linkIsTrack = false;
             if (lookup != null && lookUpOnline())
             {
-                SongInfo info = lookup.Find(artist, title, wantCover: cover == null, wantLink: true);
+                SongInfo info = cover == null ? lookup.Find(artist, title, wantCover: true, wantLink: false) : null;
                 if (info != null)
                 {
                     if (cover == null && info.CoverData != null)
@@ -120,9 +117,12 @@ namespace PuckMusicPlayer.Import
                         coverExtension = info.CoverExtension;
                         coverSource = info.Source;
                     }
-                    link = info.SpotifyLink;
-                    linkIsTrack = info.IsSpotifyTrack;
                 }
+            }
+            // A Spotify search link needs no lookup, so every song with an artist and title gets one.
+            if (!string.IsNullOrWhiteSpace(artist) && !string.IsNullOrWhiteSpace(title))
+            {
+                link = SongInfoLookup.SpotifySearchLink(artist, title);
             }
 
             Directory.CreateDirectory(musicDirectory);
@@ -161,7 +161,6 @@ namespace PuckMusicPlayer.Import
                     HasCover = cover != null,
                     CoverSource = coverSource,
                     Link = link,
-                    LinkIsTrack = linkIsTrack,
                 };
             }
             catch

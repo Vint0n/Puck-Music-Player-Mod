@@ -38,32 +38,27 @@ namespace PuckMusicPlayer.Tests
     {
         private const string Itunes = "https://itunes.apple.com/search";
         private const string Deezer = "https://api.deezer.com/search";
-        private const string Odesli = "https://api.song.link/";
 
         private static string ItunesResult(params (string Artist, string Track, string Url, string Art)[] results) =>
             "{\"resultCount\":" + results.Length + ",\"results\":[" + string.Join(",", results.Select(r =>
                 $"{{\"artistName\":\"{r.Artist}\",\"trackName\":\"{r.Track}\",\"trackViewUrl\":\"{r.Url}\",\"artworkUrl100\":\"{r.Art}\"}}")) + "]}";
 
-        private const string SpotifyAnswer = "{\"linksByPlatform\":{\"spotify\":{\"url\":\"https://open.spotify.com/track/5cthItQFzRjA7VnfutNuLJ\"}}}";
 
         [Fact]
-        public void FindsCoverAndSpotifyTrackThroughItunes()
+        public void FindsTheCoverOnItunes()
         {
             var web = new FakeWeb()
                 .On(Itunes, ItunesResult(
                     ("Someone Else", "001deeper", "https://music.apple.com/x", "https://a.mzstatic.com/x/100x100bb.jpg"),
                     ("beke", "001deeper", "https://music.apple.com/us/album/1?i=2", "https://a.mzstatic.com/y/100x100bb.jpg")))
-                .On("https://a.mzstatic.com/y/600x600bb.jpg", Id3Builder.Jpeg)
-                .On(Odesli, SpotifyAnswer);
+                .On("https://a.mzstatic.com/y/600x600bb.jpg", Id3Builder.Jpeg);
 
             SongInfo info = new SongInfoLookup(web).Find("beke", "001deeper");
 
             Assert.Equal(Id3Builder.Jpeg, info.CoverData);
             Assert.Equal(".jpg", info.CoverExtension);
             Assert.Equal("iTunes", info.Source);
-            Assert.Equal("https://open.spotify.com/track/5cthItQFzRjA7VnfutNuLJ", info.SpotifyLink);
-            Assert.True(info.IsSpotifyTrack);
-            Assert.Contains(web.Requests, r => r.StartsWith(Odesli) && r.Contains(Uri.EscapeDataString("https://music.apple.com/us/album/1?i=2")));
+            Assert.Equal("https://open.spotify.com/search/beke%20001deeper", info.SpotifyLink);
         }
 
         [Fact]
@@ -72,25 +67,22 @@ namespace PuckMusicPlayer.Tests
             var web = new FakeWeb()
                 .On(Itunes, ItunesResult())
                 .On(Deezer, "{\"data\":[{\"title\":\"001deeper\",\"link\":\"https://www.deezer.com/track/9\",\"artist\":{\"name\":\"beke\"},\"album\":{\"cover_xl\":\"https://cdn.deezer.com/c.jpg\"}}]}")
-                .On("https://cdn.deezer.com/c.jpg", Id3Builder.Jpeg)
-                .On(Odesli, SpotifyAnswer);
+                .On("https://cdn.deezer.com/c.jpg", Id3Builder.Jpeg);
 
             SongInfo info = new SongInfoLookup(web).Find("beke", "001deeper");
 
             Assert.Equal("Deezer", info.Source);
             Assert.NotNull(info.CoverData);
-            Assert.True(info.IsSpotifyTrack);
         }
 
         [Fact]
-        public void UsesASpotifySearchLinkWhenTheTrackIsNotFound()
+        public void StillGivesASpotifySearchLinkWhenNothingIsFound()
         {
             var web = new FakeWeb(); // every request fails
 
             SongInfo info = new SongInfoLookup(web).Find("beke", "001deeper");
 
             Assert.Null(info.CoverData);
-            Assert.False(info.IsSpotifyTrack);
             Assert.Equal("https://open.spotify.com/search/beke%20001deeper", info.SpotifyLink);
         }
 
@@ -105,7 +97,6 @@ namespace PuckMusicPlayer.Tests
             SongInfo info = new SongInfoLookup(web).Find("beke", "001deeper");
 
             Assert.Null(info.CoverData);
-            Assert.False(info.IsSpotifyTrack);
         }
 
         [Fact]
@@ -143,14 +134,13 @@ namespace PuckMusicPlayer.Tests
         public void SkipsTheCoverWhenNotWanted()
         {
             var web = new FakeWeb()
-                .On(Itunes, ItunesResult(("beke", "001deeper", "https://music.apple.com/x", "https://a.mzstatic.com/x/100x100bb.jpg")))
-                .On(Odesli, SpotifyAnswer);
+                .On(Itunes, ItunesResult(("beke", "001deeper", "https://music.apple.com/x", "https://a.mzstatic.com/x/100x100bb.jpg")));
 
             SongInfo info = new SongInfoLookup(web).Find("beke", "001deeper", wantCover: false);
 
             Assert.Null(info.CoverData);
-            Assert.DoesNotContain(web.Requests, r => r.Contains("mzstatic"));
-            Assert.True(info.IsSpotifyTrack);
+            Assert.Empty(web.Requests);
+            Assert.NotNull(info.SpotifyLink);
         }
 
         [Theory]
@@ -200,8 +190,7 @@ namespace PuckMusicPlayer.Tests
 
         private static FakeWeb BekeWeb() => new FakeWeb()
             .On("https://itunes.apple.com/search", "{\"results\":[{\"artistName\":\"beke\",\"trackName\":\"001deeper\",\"trackViewUrl\":\"https://music.apple.com/t\",\"artworkUrl100\":\"https://a.mzstatic.com/y/100x100bb.jpg\"}]}")
-            .On("https://a.mzstatic.com/y/600x600bb.jpg", Id3Builder.Jpeg)
-            .On("https://api.song.link/", "{\"linksByPlatform\":{\"spotify\":{\"url\":\"https://open.spotify.com/track/abc\"}}}");
+            .On("https://a.mzstatic.com/y/600x600bb.jpg", Id3Builder.Jpeg);
 
         [Fact]
         public void AddsTheOnlineCoverAndLinkToTheSong()
@@ -215,8 +204,8 @@ namespace PuckMusicPlayer.Tests
 
             Assert.Equal("iTunes", result.CoverSource);
             Assert.Equal(Id3Builder.Jpeg, File.ReadAllBytes(Path.Combine(result.FolderPath, "cover.jpg")));
-            Assert.Equal("https://open.spotify.com/track/abc", result.Link);
-            Assert.Contains("\"link\": \"https://open.spotify.com/track/abc\"", File.ReadAllText(Path.Combine(result.FolderPath, "song.json")));
+            Assert.Equal("https://open.spotify.com/search/beke%20001deeper", result.Link);
+            Assert.Contains("\"link\": \"https://open.spotify.com/search/beke%20001deeper\"", File.ReadAllText(Path.Combine(result.FolderPath, "song.json")));
         }
 
         [Fact]
@@ -233,8 +222,8 @@ namespace PuckMusicPlayer.Tests
 
             Assert.Equal("file", result.CoverSource);
             Assert.True(File.Exists(Path.Combine(result.FolderPath, "cover.png")));
-            Assert.DoesNotContain(web.Requests, r => r.Contains("mzstatic"));
-            Assert.Equal("https://open.spotify.com/track/abc", result.Link);
+            Assert.Empty(web.Requests);
+            Assert.Equal("https://open.spotify.com/search/beke%20001deeper", result.Link);
         }
 
         [Fact]
@@ -249,8 +238,8 @@ namespace PuckMusicPlayer.Tests
             ImportResult result = importer.Import(source);
 
             Assert.Empty(web.Requests);
-            Assert.Null(result.Link);
             Assert.False(result.HasCover);
+            Assert.Equal("https://open.spotify.com/search/beke%20001deeper", result.Link); // needs no lookup
         }
     }
 

@@ -22,7 +22,7 @@ while the game is running. A few seconds later each one is in `Puck/Music/` as a
 - the name and artist come from the file's tags, or from a file name like `Artist - Title.mp3`;
 - the album art comes from the file, or from an image with the same name next to it, or else it's
   looked up online (iTunes, then Deezer);
-- a **Spotify link** is looked up online (via song.link), so the player can link to the song;
+- a **Spotify link** is added: a Spotify search for the song's artist and title, one click from the track;
 - the **drop** (where goal music starts) is found automatically: the biggest build-up-and-drop in the song.
 
 The online lookups send the song's artist and title to those services. Turn them off in the

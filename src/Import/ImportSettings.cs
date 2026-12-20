@@ -22,8 +22,8 @@ namespace PuckMusicPlayer.Import
         private static string FilePath => Path.Combine(Plugin.ModDirectory, "importer.json");
 
         /// <summary>
-        /// When an imported song has no embedded cover or link, ask iTunes, Deezer and Odesli
-        /// (song.link) for a cover and a Spotify link. Sends the song's artist and title to them.
+        /// When an imported song has no embedded cover, ask iTunes (then Deezer) for one, and add a
+        /// Spotify link. Sends the song's artist and title to those services.
         /// </summary>
         public static bool LookUpOnline
         {

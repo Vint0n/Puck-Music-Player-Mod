@@ -21,11 +21,8 @@ namespace PuckMusicPlayer.Import
 
         public string CoverExtension { get; set; }
 
-        /// <summary>A Spotify link: the track itself when it could be found, else a Spotify search.</summary>
+        /// <summary>A Spotify search link for the song (its artist and title).</summary>
         public string SpotifyLink { get; set; }
-
-        /// <summary>True when <see cref="SpotifyLink"/> points at the track rather than a search.</summary>
-        public bool IsSpotifyTrack { get; set; }
 
         /// <summary>Where the match came from, for the log: "iTunes", "Deezer" or null.</summary>
         public string Source { get; set; }
@@ -33,12 +30,13 @@ namespace PuckMusicPlayer.Import
 
     /// <summary>
     /// Finds a cover and a Spotify link for a song from its artist and title, using services
-    /// that need no account or key:
-    ///   1. iTunes Search for the track (cover art up to 600x600 and an Apple Music link);
-    ///   2. Deezer search when iTunes has no match;
-    ///   3. Odesli (song.link) to turn that Apple Music or Deezer link into the Spotify one.
-    /// Only a result whose title and artist both match is used: a wrong cover is worse than none.
-    /// If no Spotify track is found, the link is a Spotify search for the song.
+    /// that need no account or key: iTunes Search for the track's cover art (600x600), with
+    /// Deezer search as a fallback. Only a result whose title and artist both match is used:
+    /// a wrong cover is worse than none.
+    ///
+    /// The link is a Spotify search for the song, which opens Spotify on it in one click.
+    /// Linking the exact track needs Spotify's own API, which requires an account and key
+    /// (song.link's free API, which could translate links, was shut down).
     /// </summary>
     public sealed class SongInfoLookup
     {
@@ -59,11 +57,10 @@ namespace PuckMusicPlayer.Import
             if (!wantCover && !wantLink) return null;
 
             var info = new SongInfo();
-            Match match = SafeMatch(() => FindOnItunes(artist, title)) ?? SafeMatch(() => FindOnDeezer(artist, title));
-            if (match != null)
+            if (wantCover)
             {
-                info.Source = match.Source;
-                if (wantCover && match.CoverUrl != null)
+                Match match = SafeMatch(() => FindOnItunes(artist, title)) ?? SafeMatch(() => FindOnDeezer(artist, title));
+                if (match?.CoverUrl != null)
                 {
                     byte[] image = web.Get(match.CoverUrl);
                     string extension = Id3Reader.ImageExtension(image);
@@ -71,15 +68,11 @@ namespace PuckMusicPlayer.Import
                     {
                         info.CoverData = image;
                         info.CoverExtension = extension;
+                        info.Source = match.Source;
                     }
                 }
-                if (wantLink && match.PageUrl != null)
-                {
-                    info.SpotifyLink = SafeString(() => FindSpotifyTrack(match.PageUrl));
-                    info.IsSpotifyTrack = info.SpotifyLink != null;
-                }
             }
-            if (wantLink && info.SpotifyLink == null)
+            if (wantLink)
             {
                 info.SpotifyLink = SpotifySearchLink(artist, title);
             }
@@ -95,7 +88,6 @@ namespace PuckMusicPlayer.Import
         {
             public string Source;
             public string CoverUrl;
-            public string PageUrl;
         }
 
         private Match FindOnItunes(string artist, string title)
@@ -113,7 +105,6 @@ namespace PuckMusicPlayer.Import
                         Source = "iTunes",
                         // iTunes serves any size by rewriting the size in the file name.
                         CoverUrl = artwork != null ? Regex.Replace(artwork, @"/\d+x\d+(bb)?\.(jpg|png)$", "/600x600bb.jpg") : null,
-                        PageUrl = (string)result["trackViewUrl"],
                     };
                 }
             }
@@ -133,18 +124,10 @@ namespace PuckMusicPlayer.Import
                     {
                         Source = "Deezer",
                         CoverUrl = (string)result["album"]?["cover_xl"] ?? (string)result["album"]?["cover_big"],
-                        PageUrl = (string)result["link"],
                     };
                 }
             }
             return null;
-        }
-
-        private string FindSpotifyTrack(string pageUrl)
-        {
-            JObject json = GetJson("https://api.song.link/v1-alpha.1/links?userCountry=US&url=" + Uri.EscapeDataString(pageUrl));
-            string spotify = (string)json?["linksByPlatform"]?["spotify"]?["url"];
-            return spotify != null && spotify.StartsWith("https://open.spotify.com/", StringComparison.Ordinal) ? spotify : null;
         }
 
         private JObject GetJson(string url)
@@ -158,12 +141,6 @@ namespace PuckMusicPlayer.Import
         {
             try { return find(); }
             catch (Exception) { return null; } // bad json or an unexpected shape: treat as not found
-        }
-
-        private static string SafeString(Func<string> find)
-        {
-            try { return find(); }
-            catch (Exception) { return null; }
         }
 
         /// <summary>

@@ -8,7 +8,7 @@ namespace PuckMusicPlayer.Import
 {
     /// <summary>
     /// Plain HTTPS GETs for <see cref="SongInfoLookup"/>, on the import thread. Keeps to each
-    /// service's free rate limit by spacing requests per host (Odesli allows 10 a minute).
+    /// service's free rate limit by spacing requests per host (iTunes allows about 20 a minute).
     /// </summary>
     internal sealed class GameWebFetcher : IWebFetcher
     {
@@ -17,7 +17,6 @@ namespace PuckMusicPlayer.Import
 
         private static readonly Dictionary<string, TimeSpan> MinGapByHost = new Dictionary<string, TimeSpan>(StringComparer.OrdinalIgnoreCase)
         {
-            { "api.song.link", TimeSpan.FromSeconds(6.5) },
             { "itunes.apple.com", TimeSpan.FromSeconds(3) },
             { "api.deezer.com", TimeSpan.FromSeconds(0.5) },
         };

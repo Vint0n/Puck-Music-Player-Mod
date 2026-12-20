@@ -78,7 +78,7 @@ namespace PuckMusicPlayer.Import
         /// <summary>
         /// For every song in the Music folder without a cover or a link, looks them up online and
         /// saves what it finds, on a background thread. Results show up in <see cref="RecentImports"/>.
-        /// Odesli allows about 10 requests a minute, so a big library takes a while.
+        /// iTunes allows about 20 requests a minute, so a big library takes a while.
         /// Returns false if a run is already going.
         /// </summary>
         public static bool FindMissingInfoForLibrary(string musicDirectory)
@@ -146,7 +146,7 @@ namespace PuckMusicPlayer.Import
             }
 
             SongInfo info = lookup.Find(artist, title, wantCover: !hasCover, wantLink: !hasLink);
-            if (info == null) return null;
+            if (info == null) return null; // no artist or title to go on
 
             var changes = new List<string>();
             if (!hasCover && info.CoverData != null)
@@ -158,7 +158,7 @@ namespace PuckMusicPlayer.Import
             {
                 // Renames the json, so Puck reloads the song. A new cover file alone does that too.
                 SongFolder.SetField(folder, "link", info.SpotifyLink);
-                changes.Add(info.IsSpotifyTrack ? "Spotify link" : "Spotify search link");
+                changes.Add("Spotify link");
             }
             return changes.Count > 0 ? "Added " + string.Join(" and ", changes) : null;
         }
@@ -223,7 +223,7 @@ namespace PuckMusicPlayer.Import
                 result.DropSeconds.HasValue ? "drop " + SongFolder.FormatDrop(result.DropSeconds.Value) : "no drop found",
                 result.HasCover ? "cover from " + result.CoverSource : "no cover",
             };
-            if (result.Link != null) parts.Add(result.LinkIsTrack ? "Spotify link" : "Spotify search link");
+            if (result.Link != null) parts.Add("Spotify link");
             return "Imported as \"" + result.SongId + "\": " + string.Join(", ", parts);
         }
 

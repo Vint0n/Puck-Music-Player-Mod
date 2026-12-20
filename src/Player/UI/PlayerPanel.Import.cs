@@ -14,7 +14,7 @@ namespace PuckMusicPlayer.Player.UI
     {
         private const string LookUpOnlineName = "Find missing covers and Spotify links online";
         private const string LookUpOnlineDescription =
-            "When an imported song has no album art or link, look it up on iTunes, Deezer and song.link by its artist and title.";
+            "When an imported song has no album art, look it up on iTunes and Deezer by its artist and title, and add a Spotify link to the song.";
 
         /// <summary>The import history version the IMPORT tab last drew, to redraw only on changes.</summary>
         private int drawnImportsVersion = -1;
@@ -84,7 +84,7 @@ namespace PuckMusicPlayer.Player.UI
             libraryText.style.flexShrink = 1;
             libraryText.Add(Ui.Label("Songs you already have", 14, bold: true));
             Label libraryDetail = Ui.Label("Look up covers and Spotify links for songs in your Music folder that are missing them. "
-                + "Takes about 7 seconds a song, in the background.", 12, muted: true);
+                + "Takes a few seconds a song, in the background.", 12, muted: true);
             libraryDetail.style.whiteSpace = WhiteSpace.Normal;
             libraryText.Add(libraryDetail);
             library.Add(libraryText);
