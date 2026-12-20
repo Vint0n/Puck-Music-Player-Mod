@@ -17,13 +17,33 @@ namespace PuckMusicPlayer.Player.UI
     /// The in-game music player panel. It is a game UIView, so the game shows the mouse, blocks game input
     /// while it is open, and closes it on Escape, like its own windows. The element tree is built in code.
     /// </summary>
-    internal class PlayerPanel : UIView
+    internal partial class PlayerPanel : UIView
     {
         private enum Tab
         {
             Playlists,
             WhenToPlay,
             Hotkeys,
+            Import,
+        }
+
+        // ---------------------------------------------------------------- Importer hooks
+        // Implemented in PlayerPanel.Import.cs, which the importer owns. Partial methods, so the panel
+        // builds without that file (the Import tab is then empty and the folder button does nothing).
+
+        /// <summary>Fills the IMPORT tab.</summary>
+        partial void RenderImportTab(VisualElement container);
+
+        /// <summary>Adds the importer's rows (such as online lookup) to the SETTINGS tab.</summary>
+        partial void RenderImportSettings(VisualElement container);
+
+        /// <summary>Opens Puck/MusicPlayer/Import in the file browser.</summary>
+        partial void OpenImportFolder();
+
+        /// <summary>For the mini player and other buttons outside the panel.</summary>
+        public void OpenImportFolderFromButton()
+        {
+            OpenImportFolder();
         }
 
         private static readonly (PlayContext Context, string Name, string Description)[] ContextRows =
@@ -301,6 +321,9 @@ namespace PuckMusicPlayer.Player.UI
                 case Tab.Hotkeys:
                     RenderHotkeys();
                     break;
+                case Tab.Import:
+                    RenderImportTab(content);
+                    break;
             }
             content.Query<ScrollView>().ForEach(view =>
             {
@@ -345,8 +368,9 @@ namespace PuckMusicPlayer.Player.UI
         {
             tabRow.Clear();
             tabRow.Add(Ui.Button("PLAYLISTS", () => SetTab(Tab.Playlists), tab == Tab.Playlists));
-            tabRow.Add(Ui.Button("WHEN TO PLAY", () => SetTab(Tab.WhenToPlay), tab == Tab.WhenToPlay));
+            tabRow.Add(Ui.Button("SETTINGS", () => SetTab(Tab.WhenToPlay), tab == Tab.WhenToPlay));
             tabRow.Add(Ui.Button("HOTKEYS", () => SetTab(Tab.Hotkeys), tab == Tab.Hotkeys));
+            tabRow.Add(Ui.Button("IMPORT", () => SetTab(Tab.Import), tab == Tab.Import));
         }
 
         private void SetTab(Tab value)
@@ -826,6 +850,7 @@ namespace PuckMusicPlayer.Player.UI
                 scroll.Add(EmptyNote("These settings apply to My music. With Server music, the server decides when music plays."));
             }
 
+            scroll.Add(SectionTitle("When to play"));
             VisualElement presets = Ui.Row();
             presets.style.flexWrap = Wrap.Wrap;
             presets.style.marginBottom = 10;
@@ -845,10 +870,68 @@ namespace PuckMusicPlayer.Player.UI
                     () => controller.SetContext(context, !allowed)));
             }
 
-            bool jump = controller.Settings.JumpToDropOnGoals;
-            scroll.Add(ToggleRow("Jump to the drop on goals",
-                "Like vanilla: on a goal, skip to a song's drop so it hits during the replay. Needs Goals on, and songs with a drop.",
-                jump, () => controller.SetJumpToDrop(!jump)));
+            PlayerSettings settings = controller.Settings;
+
+            scroll.Add(SectionTitle("On a goal"));
+            bool jump = settings.JumpToDropOnGoals;
+            scroll.Add(ChoiceRow("When someone scores",
+                jump
+                    ? "Skips to a song's drop so it hits during the replay, like vanilla. Needs Goals on, and songs with a drop."
+                    : "The song just keeps playing. No skip and no jump to the drop.",
+                ("JUMP TO THE DROP", jump, () => controller.SetJumpToDrop(true)),
+                ("KEEP PLAYING", !jump, () => controller.SetJumpToDrop(false))));
+
+            scroll.Add(SectionTitle("Sound"));
+            bool dry = settings.DryAudio;
+            scroll.Add(ToggleRow("Play music dry",
+                "In the arena, play music straight to your headphones instead of through the arena's speakers, so it sounds the same wherever you are. Works with My music and Server music.",
+                dry, () => controller.SetDryAudio(!dry)));
+
+            scroll.Add(SectionTitle("Mini player"));
+            MiniPlayerMode mode = settings.MiniPlayer.Mode;
+            scroll.Add(ChoiceRow("Now-playing card",
+                "Replaces the game's popup. Drag it by the song name to move it anywhere, whenever the mouse is free (menus, pause menu, or with this panel open).",
+                ("POP UP", mode == MiniPlayerMode.PopUp, () => controller.SetMiniPlayerMode(MiniPlayerMode.PopUp)),
+                ("ALWAYS ON", mode == MiniPlayerMode.AlwaysOn, () => controller.SetMiniPlayerMode(MiniPlayerMode.AlwaysOn)),
+                ("OFF", mode == MiniPlayerMode.Off, () => controller.SetMiniPlayerMode(MiniPlayerMode.Off)),
+                ("RESET POSITION", false, controller.ResetMiniPlayerPosition)));
+
+            scroll.Add(SectionTitle("Adding songs"));
+            scroll.Add(ChoiceRow("Import folder",
+                "Drop mp3 or ogg files here, even while the game runs. They show up in All songs a few seconds later.",
+                ("OPEN IMPORT FOLDER", false, OpenImportFolderFromButton)));
+            RenderImportSettings(scroll);
+        }
+
+        private static Label SectionTitle(string text)
+        {
+            Label title = Ui.Label(text.ToUpperInvariant(), 12, bold: true, muted: true);
+            title.style.marginTop = 12;
+            title.style.marginBottom = 6;
+            return title;
+        }
+
+        /// <summary>A setting with a few buttons, the selected one painted in the accent color.</summary>
+        private static VisualElement ChoiceRow(string name, string description, params (string Label, bool Selected, Action OnClick)[] options)
+        {
+            VisualElement row = Ui.Column();
+            Ui.SetPadding(row.style, 8f);
+            row.style.marginBottom = 4;
+            row.style.backgroundColor = Ui.SurfaceColor;
+            Ui.SetRadius(row.style, 6f);
+            row.Add(Ui.Label(name, 14, bold: true));
+            Label detail = Ui.Label(description, 12, muted: true);
+            detail.style.whiteSpace = WhiteSpace.Normal;
+            detail.style.marginBottom = 6;
+            row.Add(detail);
+            VisualElement buttons = Ui.Row();
+            buttons.style.flexWrap = Wrap.Wrap;
+            foreach ((string label, bool selected, Action onClick) in options)
+            {
+                buttons.Add(Ui.Button(label, onClick, selected, 12));
+            }
+            row.Add(buttons);
+            return row;
         }
 
         private static VisualElement ToggleRow(string name, string description, bool on, Action toggle)

@@ -94,6 +94,14 @@ namespace PuckMusicPlayer.Player.Game
             Playlists.Changed += OnPlaylistsChanged;
         }
 
+        private void Start()
+        {
+            if (Settings.DryAudio)
+            {
+                ApplySpeakers(); // The arena may already be loaded when the mod starts.
+            }
+        }
+
         /// <summary>Hands the music back to the game and saves. Called before the patches are removed.</summary>
         public void Shutdown()
         {
@@ -102,6 +110,13 @@ namespace PuckMusicPlayer.Player.Game
                 ReleaseControl();
             }
             SaveNow();
+            if (Settings.DryAudio)
+            {
+                // Put the arena speakers back for the game. Instance is cleared first so the patch passes them through.
+                Instance = null;
+                Settings.DryAudio = false;
+                ApplySpeakers();
+            }
             Playlists.Changed -= OnPlaylistsChanged;
             if (Instance == this)
             {
@@ -720,6 +735,50 @@ namespace PuckMusicPlayer.Player.Game
         public void SetJumpToDrop(bool value)
         {
             Settings.JumpToDropOnGoals = value;
+            SaveSoon();
+            RaiseChanged();
+        }
+
+        /// <summary>The arena's music speakers, as the game last gave them (see the AttachSpeakers patch).</summary>
+        public IReadOnlyList<AudioSource> ArenaSpeakers { get; set; }
+
+        public void SetDryAudio(bool dry)
+        {
+            Settings.DryAudio = dry;
+            SaveSoon();
+            ApplySpeakers();
+            RaiseChanged();
+        }
+
+        /// <summary>Re-attaches the arena speakers, so the patch applies the current "dry" setting.</summary>
+        private void ApplySpeakers()
+        {
+            MusicPlayback music = Music;
+            if (music == null)
+            {
+                return;
+            }
+            IReadOnlyList<AudioSource> speakers = ArenaSpeakers;
+            if (speakers == null)
+            {
+                // The mod started after the arena loaded, so the game never handed the speakers over.
+                Level level = FindAnyObjectByType<Level>();
+                speakers = level != null ? level.MusicSpeakers : null;
+            }
+            music.AttachSpeakers(speakers ?? Array.Empty<AudioSource>());
+        }
+
+        public void SetMiniPlayerMode(MiniPlayerMode mode)
+        {
+            Settings.MiniPlayer.Mode = mode;
+            SaveSoon();
+            RaiseChanged();
+        }
+
+        public void ResetMiniPlayerPosition()
+        {
+            Settings.MiniPlayer.X = MiniPlayerSettings.DefaultX;
+            Settings.MiniPlayer.Y = MiniPlayerSettings.DefaultY;
             SaveSoon();
             RaiseChanged();
         }

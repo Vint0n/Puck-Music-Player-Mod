@@ -109,6 +109,47 @@ namespace PuckMusicPlayer.Player.Core
         }
     }
 
+    public enum MiniPlayerMode
+    {
+        /// <summary>Shows for a few seconds when a song starts, is paused or resumed, and while the mouse is over it.</summary>
+        PopUp,
+        AlwaysOn,
+        Off,
+    }
+
+    /// <summary>The small on-screen player that replaces the game's now-playing popup.</summary>
+    public class MiniPlayerSettings
+    {
+        public const float DefaultX = 1f;
+        public const float DefaultY = 0.86f;
+
+        [JsonConverter(typeof(StringEnumConverter))]
+        public MiniPlayerMode Mode { get; set; } = MiniPlayerMode.PopUp;
+
+        /// <summary>Horizontal position, from 0 (left edge of the screen) to 1 (right edge).</summary>
+        public float X { get; set; } = DefaultX;
+
+        /// <summary>Vertical position, from 0 (top of the screen) to 1 (bottom).</summary>
+        public float Y { get; set; } = DefaultY;
+
+        public float PopUpSeconds { get; set; } = 8f;
+
+        public void Normalize()
+        {
+            X = Clamp01(X, DefaultX);
+            Y = Clamp01(Y, DefaultY);
+            if (float.IsNaN(PopUpSeconds) || PopUpSeconds < 1f || PopUpSeconds > 120f)
+            {
+                PopUpSeconds = 8f;
+            }
+        }
+
+        private static float Clamp01(float value, float fallback)
+        {
+            return float.IsNaN(value) || float.IsInfinity(value) ? fallback : Math.Max(0f, Math.Min(1f, value));
+        }
+    }
+
     /// <summary>Player keys, as names of Unity Input System keys (UnityEngine.InputSystem.Key).</summary>
     public class HotkeySettings
     {
@@ -130,6 +171,11 @@ namespace PuckMusicPlayer.Player.Core
 
         /// <summary>On a goal, jump to a song's drop like vanilla does, so the drop hits during the replay.</summary>
         public bool JumpToDropOnGoals { get; set; } = true;
+
+        /// <summary>Play music "dry", straight to your ears, instead of through the arena's speakers.</summary>
+        public bool DryAudio { get; set; }
+
+        public MiniPlayerSettings MiniPlayer { get; set; } = new MiniPlayerSettings();
 
         public bool Shuffle { get; set; } = true;
 
@@ -171,6 +217,8 @@ namespace PuckMusicPlayer.Player.Core
         {
             PlayWhen = PlayWhen ?? new PlayContexts();
             Hotkeys = Hotkeys ?? new HotkeySettings();
+            MiniPlayer = MiniPlayer ?? new MiniPlayerSettings();
+            MiniPlayer.Normalize();
             if (string.IsNullOrEmpty(ActivePlaylist))
             {
                 ActivePlaylist = BuiltInPlaylistName;
