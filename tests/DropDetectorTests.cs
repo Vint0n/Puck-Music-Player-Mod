@@ -92,6 +92,22 @@ namespace PuckMusicPlayer.Tests
         }
 
         [Fact]
+        public void PicksTheFirstOfTwoEqualDrops()
+        {
+            float[] song = Render(1,
+                new Section { Seconds = 40, Bass = 0.0, Noise = 0.06 },  // long build-up
+                new Section { Seconds = 40, Bass = 0.55, Noise = 0.15 }, // first drop at 40 s
+                new Section { Seconds = 25, Bass = 0.0, Noise = 0.04 },  // shorter, quieter break
+                new Section { Seconds = 40, Bass = 0.6, Noise = 0.15 },  // repeat drop at 105 s, a bit bigger
+                new Section { Seconds = 10, Bass = 0.0, Noise = 0.03 });
+
+            var detector = new DropDetector(Rate, 1);
+            detector.Add(song, 0, song.Length);
+
+            Assert.InRange(detector.FindDrop().Value, 39.7, 40.3);
+        }
+
+        [Fact]
         public void CandidatesAreAtLeastTenSecondsApartAndSortedByScore()
         {
             float[] song = Render(1,

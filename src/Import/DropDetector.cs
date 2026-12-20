@@ -13,8 +13,11 @@ namespace PuckMusicPlayer.Import
     ///   log(1 + contrast) * loudness * sustain
     /// where contrast is the energy of the next 16 s over the previous 8 s (capped),
     /// loudness is the next 16 s relative to the song's loud level, and sustain is the
-    /// share of those 16 s that stays loud. The best candidate is snapped to the
-    /// sharpest energy rise within a second of it.
+    /// share of those 16 s that stays loud. Candidates are snapped to the onset within a
+    /// second of them: the first moment the energy is halfway up to the drop's level.
+    ///
+    /// Many songs repeat their main drop at about the same size. When they do (scores within
+    /// 15% of the best), the first one wins, since that's the drop people know the song by.
     /// </summary>
     public sealed class DropDetector
     {
@@ -28,6 +31,8 @@ namespace PuckMusicPlayer.Import
         private const double LoudPercentile = 0.9;
         private const double LoudShare = 0.7;
         private const double MinCandidateGapSeconds = 10;
+        private const double TieShare = 0.85;
+        private const int TieCandidates = 8;
 
         private readonly int channels;
         private readonly int hopSize;
@@ -155,18 +160,29 @@ namespace PuckMusicPlayer.Import
                 }
                 if (!farEnough) continue;
 
-                int snapped = SharpestRise(energy, hop - window, hop + window);
+                int snapped = Onset(energy, hop - window, hop + window, window);
                 result.Add(new DropCandidate(snapped * HopSeconds, entry.Key, hop));
                 if (result.Count == maxCount) break;
             }
             return result;
         }
 
-        /// <summary>The biggest drop in seconds, or null if there isn't one.</summary>
+        /// <summary>
+        /// The biggest drop in seconds, or null if there isn't one. Among drops within 15% of
+        /// the biggest, the earliest.
+        /// </summary>
         public double? FindDrop()
         {
-            var candidates = FindCandidates(1);
-            return candidates.Count > 0 ? candidates[0].Seconds : (double?)null;
+            var candidates = FindCandidates(TieCandidates);
+            if (candidates.Count == 0) return null;
+
+            double threshold = candidates[0].Score * TieShare;
+            DropCandidate pick = candidates[0];
+            foreach (var candidate in candidates)
+            {
+                if (candidate.Score >= threshold && candidate.Seconds < pick.Seconds) pick = candidate;
+            }
+            return pick.Seconds;
         }
 
         private double[] CombinedEnergy()
@@ -214,22 +230,37 @@ namespace PuckMusicPlayer.Import
             return sorted[index];
         }
 
-        private static int SharpestRise(double[] energy, int from, int to)
+        /// <summary>
+        /// The first window in [from, to] whose energy is past halfway from the level before
+        /// the range to the level after it: where the drop actually lands, rather than the
+        /// loudest kick a moment later.
+        /// </summary>
+        private static int Onset(double[] energy, int from, int to, int span)
         {
-            from = Math.Max(1, from);
+            from = Math.Max(0, from);
             to = Math.Min(energy.Length - 1, to);
-            int best = Math.Max(0, Math.Min(energy.Length - 1, (from + to) / 2));
-            double bestRise = double.NegativeInfinity;
+            if (from >= to) return Math.Max(0, Math.Min(energy.Length - 1, from));
+
+            double low = Mean(energy, from - 3 * span, from);
+            double high = Mean(energy, to + 1, to + 1 + 4 * span);
+            if (high <= low) return (from + to) / 2;
+
+            double middle = (low + high) / 2;
             for (int i = from; i <= to; i++)
             {
-                double rise = energy[i] - energy[i - 1];
-                if (rise > bestRise)
-                {
-                    bestRise = rise;
-                    best = i;
-                }
+                if (energy[i] >= middle) return i;
             }
-            return best;
+            return (from + to) / 2;
+        }
+
+        private static double Mean(double[] values, int from, int to)
+        {
+            from = Math.Max(0, from);
+            to = Math.Min(values.Length, to);
+            if (to <= from) return 0;
+            double sum = 0;
+            for (int i = from; i < to; i++) sum += values[i];
+            return sum / (to - from);
         }
     }
 

@@ -9,10 +9,10 @@ using Xunit.Abstractions;
 namespace PuckMusicPlayer.Tests
 {
     /// <summary>
-    /// Checks drop detection on a real song with a hand-picked drop. Point
-    /// PUCK_SAMPLE_SONG at a song folder (audio plus song.json with a "drop") to run it,
-    /// e.g. the "beke - 001deeper" folder, whose drop is 1:02. Without it the test passes
-    /// without checking anything.
+    /// Checks drop detection on real songs with hand-picked drops. Point PUCK_SAMPLE_SONG
+    /// at one or more song folders (audio plus song.json with a "drop"), separated like
+    /// PATH entries (';' on Windows, ':' elsewhere), e.g. the "beke - 001deeper" folder,
+    /// whose drop is 1:02. Without it the test passes without checking anything.
     /// </summary>
     public class SampleSongTests
     {
@@ -42,11 +42,19 @@ namespace PuckMusicPlayer.Tests
         }
 
         [Fact]
-        public void FindsTheHandPickedDrop()
+        public void FindsTheHandPickedDrops()
         {
-            string folder = Environment.GetEnvironmentVariable("PUCK_SAMPLE_SONG");
-            if (string.IsNullOrEmpty(folder)) return;
+            string folders = Environment.GetEnvironmentVariable("PUCK_SAMPLE_SONG");
+            if (string.IsNullOrEmpty(folders)) return;
 
+            foreach (string folder in folders.Split(new[] { Path.PathSeparator }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                Check(folder);
+            }
+        }
+
+        private void Check(string folder)
+        {
             string mp3 = Directory.GetFiles(folder, "*.mp3")[0];
             string json = File.ReadAllText(Directory.GetFiles(folder, "*.json")[0]);
             string drop = System.Text.RegularExpressions.Regex.Match(json, "\"drop\"\\s*:\\s*\"([^\"]+)\"").Groups[1].Value;
@@ -57,7 +65,7 @@ namespace PuckMusicPlayer.Tests
             var importer = new SongImporter(Path.GetTempPath(), Path.GetTempPath(), p => new MpegDecoder(p));
             double? found = importer.DetectDrop(mp3);
 
-            output.WriteLine($"expected {drop}, found {(found.HasValue ? SongFolder.FormatDrop(found.Value) : "none")}");
+            output.WriteLine($"{Path.GetFileName(folder)}: expected {drop}, found {(found.HasValue ? SongFolder.FormatDrop(found.Value) : "none")}");
             Assert.NotNull(found);
             Assert.InRange(found.Value, expected - 1, expected + 1);
         }

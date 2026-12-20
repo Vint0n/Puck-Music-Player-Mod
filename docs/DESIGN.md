@@ -94,12 +94,22 @@ Like a visualizer's beat detection, but on a loudness envelope instead of a full
    - contrast: energy of the next 16 s over the previous 8 s, capped at 10;
    - loudness: the next 16 s relative to the song's loud level (90th percentile);
    - sustain: the share of those 16 s that stays above 70% of the loud level.
-3. The best moment is the drop, snapped to the sharpest energy rise within a second.
+3. Each candidate is snapped to its onset within a second: the first moment the energy is halfway
+   up to the drop's level, so the drop lands on the first hit rather than the loudest kick after it.
+4. Many songs repeat their main drop at about the same size. If several candidates score within 15%
+   of the best, the earliest wins, since that's the drop people know the song by.
 
 So a drop is a big, long, bass-heavy section that starts right after a quieter build-up. A short burst,
-or a section that only steps up a little from what came before, scores lower. On "beke - 001deeper"
-it finds 1:02.2 against the hand-set 1:02. A 4-minute song takes about 2 seconds, on the import thread.
-Songs with no clear drop get no `drop` field (Puck then never uses them for goals).
+or a section that only steps up a little from what came before, scores lower. Results against
+hand-set drops:
+
+| Song | Hand-set | Found |
+| --- | --- | --- |
+| beke - 001deeper (4:06) | 1:02 | 1:02.2 |
+| test song (6:42, two near-equal drops) | ~2:31 | 2:31.8 |
+
+A 4-minute song takes about 2 seconds, on the import thread. Songs with no clear drop get no `drop`
+field (Puck then never uses them for goals).
 
 #### Editing drops later
 Puck only reloads a song when one of its file paths changes, so `SongFolder.SetDrop` writes the new
