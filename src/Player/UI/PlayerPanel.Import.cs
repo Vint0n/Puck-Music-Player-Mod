@@ -7,7 +7,7 @@ using UnityEngine.UIElements;
 namespace PuckMusicPlayer.Player.UI
 {
     /// <summary>
-    /// The importer's parts of the panel: the IMPORT tab, its row in SETTINGS, and the
+    /// The importer's parts of the panel: the Add songs page, its section in Settings, the trash button on song rows, and the
     /// open-folder action. Owned by the importer; PlayerPanel.cs only calls these hooks.
     /// </summary>
     internal partial class PlayerPanel
@@ -16,7 +16,7 @@ namespace PuckMusicPlayer.Player.UI
         private const string LookUpOnlineDescription =
             "When an imported song has no album art, look it up on iTunes and Deezer by its artist and title, and add a Spotify link to the song.";
 
-        /// <summary>The import history version the IMPORT tab last drew, to redraw only on changes.</summary>
+        /// <summary>The import history version the Add songs page last drew, to redraw only on changes.</summary>
         private int drawnImportsVersion = -1;
 
         /// <summary>The removed-songs version the tab last drew.</summary>
@@ -74,7 +74,7 @@ namespace PuckMusicPlayer.Player.UI
             path.style.flexShrink = 1;
             path.style.whiteSpace = WhiteSpace.Normal;
             folderRow.Add(path);
-            folderRow.Add(Ui.Button("OPEN IMPORT FOLDER", OpenImportFolder, selected: true));
+            folderRow.Add(Ui.Button("Open import folder", OpenImportFolder, selected: true));
             folder.Add(folderRow);
             scroll.Add(folder);
 
@@ -102,7 +102,7 @@ namespace PuckMusicPlayer.Player.UI
             libraryText.Add(libraryDetail);
             library.Add(libraryText);
             bool finding = ImportService.IsFindingMissingInfo;
-            Button find = Ui.Button(finding ? "LOOKING UP..." : "FIND MISSING", () =>
+            Button find = Ui.Button(finding ? "Looking up..." : "Find missing", () =>
             {
                 ImportService.FindMissingInfoForLibrary(ImportService.ResolveMusicDirectory());
                 MarkDirty();
@@ -167,7 +167,7 @@ namespace PuckMusicPlayer.Player.UI
             string key = "remove:" + songId;
             if (IsConfirming(key))
             {
-                Button confirm = ConfirmButton(key, "Click again", "Click again", () =>
+                Button confirm = ConfirmButton(key, "Click again to remove", "Click again to remove", () =>
                 {
                     ImportService.RemoveSong(songId);
                     Thumbnails.Clear();
@@ -245,7 +245,7 @@ namespace PuckMusicPlayer.Player.UI
             header.Add(title);
             if (removed.Count > 0)
             {
-                Button empty = ConfirmButton("empty-bin", "DELETE ALL", "DELETE ALL FOR GOOD?",
+                Button empty = ConfirmButton("empty-bin", "Delete all", "Click again to delete all",
                     () => ImportService.DeleteRemovedForGood(null));
                 empty.tooltip = "Delete every removed song's files now, instead of after a week";
                 header.Add(empty);
@@ -262,7 +262,7 @@ namespace PuckMusicPlayer.Player.UI
             {
                 VisualElement row = RemovedRow(songId, "Will be removed when it stops playing");
                 string id = songId;
-                row.Add(Ui.Button("KEEP", () =>
+                row.Add(Ui.Button("Keep", () =>
                 {
                     ImportService.Remover.CancelPending(id);
                     MarkDirty();
@@ -277,7 +277,7 @@ namespace PuckMusicPlayer.Player.UI
             {
                 VisualElement row = RemovedRow(song.DisplayName, "Removed " + song.RemovedUtc.ToLocalTime().ToString("MMM d, HH:mm"));
                 string binName = song.BinName;
-                Button restore = Ui.Button("RESTORE", () =>
+                Button restore = Ui.Button("Restore", () =>
                 {
                     ImportService.RestoreSong(binName);
                     Thumbnails.Clear();
@@ -285,7 +285,7 @@ namespace PuckMusicPlayer.Player.UI
                 }, selected: true, size: 11);
                 restore.tooltip = "Put this song back in your Music folder";
                 row.Add(restore);
-                Button delete = ConfirmButton("delete:" + binName, "DELETE", "DELETE FOR GOOD?",
+                Button delete = ConfirmButton("delete:" + binName, "Delete", "Click again to delete",
                     () => ImportService.DeleteRemovedForGood(binName));
                 delete.tooltip = "Delete this song's files for good";
                 delete.style.marginLeft = 4;

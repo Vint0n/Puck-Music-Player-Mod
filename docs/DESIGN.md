@@ -128,7 +128,7 @@ field (Puck then never uses them for goals).
 #### Removing songs (`SongRemover`)
 The trash button on a song row moves the song's folder from `Music/` to `MusicPlayer/Removed/`
 (with a `removed.txt` noting its id and when), and Puck's watcher drops it from the library. The
-Add songs page lists removed songs with RESTORE and DELETE; anything older than 7 days is deleted
+Add songs page lists removed songs with Restore and Delete buttons; anything older than 7 days is deleted
 when the game starts. The game keeps the playing song's audio file open and Windows won't move an
 open file, so removing the playing song is queued (`Removed/pending.txt`) and retried every second
 by the import thread until the file is free.
