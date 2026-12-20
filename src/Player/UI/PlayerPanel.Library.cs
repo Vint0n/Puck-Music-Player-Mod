@@ -22,6 +22,9 @@ namespace PuckMusicPlayer.Player.UI
         private bool renaming;
         private TextField renameField;
 
+        /// <summary>What has been typed in the rename box, kept across redraws.</summary>
+        private string renameText;
+
         /// <summary>Until when the delete button asks for a second click.</summary>
         private float confirmDeleteUntil = float.NegativeInfinity;
 
@@ -38,6 +41,7 @@ namespace PuckMusicPlayer.Player.UI
         {
             bool any = renaming || addToPlaylistSongId != null || editingDropSongId != null || Time.realtimeSinceStartup < confirmDeleteUntil;
             renaming = false;
+            renameText = null;
             addToPlaylistSongId = null;
             editingDropSongId = null;
             confirmDeleteUntil = float.NegativeInfinity;
@@ -222,7 +226,8 @@ namespace PuckMusicPlayer.Player.UI
                 VisualElement renameRow = Ui.Row();
                 renameField = Ui.TextField("Playlist name");
                 renameField.name = RenameFieldName;
-                renameField.value = playlist.Name;
+                renameField.value = renameText ?? playlist.Name;
+                renameField.RegisterValueChangedCallback(e => renameText = e.newValue);
                 renameField.RegisterCallback<KeyDownEvent>(e =>
                 {
                     if (e.keyCode == KeyCode.Return || e.keyCode == KeyCode.KeypadEnter)
@@ -542,6 +547,7 @@ namespace PuckMusicPlayer.Player.UI
             page = Page.Playlist;
             addingSongs = false;
             renaming = true; // Name it straight away.
+            renameText = null;
             playlistMessage = null;
             MarkDirty();
         }
@@ -561,6 +567,7 @@ namespace PuckMusicPlayer.Player.UI
         private void StartRename()
         {
             renaming = true;
+            renameText = null;
             playlistMessage = null;
             MarkDirty();
         }
@@ -568,6 +575,7 @@ namespace PuckMusicPlayer.Player.UI
         private void CancelRename()
         {
             renaming = false;
+            renameText = null;
             MarkDirty();
         }
 
@@ -588,6 +596,7 @@ namespace PuckMusicPlayer.Player.UI
             controller.RenamePlaylist(playlist, name);
             viewedPlaylist = playlist.Name;
             renaming = false;
+            renameText = null;
             ShowPlaylistMessage(null, false);
         }
 

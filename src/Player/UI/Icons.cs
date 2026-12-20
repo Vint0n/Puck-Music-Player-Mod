@@ -26,6 +26,8 @@ namespace PuckMusicPlayer.Player.UI
         Edit,
         Check,
         Keyboard,
+        Share,
+        Download,
     }
 
     /// <summary>
@@ -351,6 +353,27 @@ namespace PuckMusicPlayer.Player.UI
 
                 case IconKind.Check:
                     Polyline(p, P(5, 12.5f), P(10, 17.5f), P(19, 7));
+                    break;
+
+                case IconKind.Share:
+                    // An arrow up out of an open box.
+                    p.BeginPath();
+                    p.MoveTo(P(8, 10));
+                    p.LineTo(P(6, 10));
+                    p.LineTo(P(6, 20));
+                    p.LineTo(P(18, 20));
+                    p.LineTo(P(18, 10));
+                    p.LineTo(P(16, 10));
+                    p.Stroke();
+                    Lines(p, P(12, 3), P(12, 14));
+                    Arrowhead(p, P(12, 3), P(8.5f, 6.5f), P(15.5f, 6.5f));
+                    break;
+
+                case IconKind.Download:
+                    // An arrow down into a tray.
+                    Lines(p, P(12, 3), P(12, 15));
+                    Arrowhead(p, P(12, 15), P(7.5f, 10.5f), P(16.5f, 10.5f));
+                    Polyline(p, P(4, 15), P(4, 20), P(20, 20), P(20, 15));
                     break;
 
                 case IconKind.Keyboard:
