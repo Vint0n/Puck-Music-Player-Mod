@@ -1,0 +1,61 @@
+<Project>
+  <!--
+    Packaging and local install, kept out of the .csproj.
+
+      dotnet build src -c Release -t:Package
+        dist/package/PuckMusicPlayer/              the mod folder, ready to drop into Puck/Plugins
+        dist/PuckMusicPlayer-<version>.zip         that folder, zipped, for GitHub releases
+        dist/workshop/                             Steam Workshop upload (content/, preview.png, upload.vdf)
+
+      dotnet build src -c Release -t:Install -p:PuckDir="C:\Program Files (x86)\Steam\steamapps\common\Puck"
+        copies the DLL to <PuckDir>/Plugins/PuckMusicPlayer/
+  -->
+
+  <PropertyGroup>
+    <ModFolderName>PuckMusicPlayer</ModFolderName>
+    <RepoRoot>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..'))</RepoRoot>
+    <DistDir>$(RepoRoot)\dist</DistDir>
+    <PackageDir>$(DistDir)\package</PackageDir>
+    <ModDistDir>$(PackageDir)\$(ModFolderName)</ModDistDir>
+    <WorkshopDistDir>$(DistDir)\workshop</WorkshopDistDir>
+    <WorkshopSourceDir>$(RepoRoot)\build\workshop</WorkshopSourceDir>
+    <ZipPath>$(DistDir)\$(ModFolderName)-$(Version).zip</ZipPath>
+  </PropertyGroup>
+
+  <Target Name="Package" DependsOnTargets="Build">
+    <Error Condition="'$(Configuration)' != 'Release'" Text="Package a Release build: dotnet build src -c Release -t:Package" />
+
+    <RemoveDir Directories="$(PackageDir);$(WorkshopDistDir)" />
+    <Delete Files="$(ZipPath)" />
+
+    <!-- Puck loads the first DLL in the folder, so the mod folder holds exactly one. -->
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(ModDistDir)" />
+    <ZipDirectory SourceDirectory="$(PackageDir)" DestinationFile="$(ZipPath)" Overwrite="true" />
+
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(WorkshopDistDir)\content" />
+    <Copy SourceFiles="$(WorkshopSourceDir)\preview.png" DestinationFolder="$(WorkshopDistDir)" />
+    <PropertyGroup>
+      <WorkshopItemId Condition="'$(WorkshopItemId)' == '' and Exists('$(WorkshopSourceDir)\item-id.txt')">$([System.IO.File]::ReadAllText('$(WorkshopSourceDir)\item-id.txt').Trim())</WorkshopItemId>
+      <!-- A double quote would end the VDF string, so the description uses single ones.
+           Paths use forward slashes, which Windows accepts and VDF doesn't treat as escapes. -->
+      <WorkshopDescription>$([System.IO.File]::ReadAllText('$(WorkshopSourceDir)\description.txt').Trim().Replace('"', "'"))</WorkshopDescription>
+      <WorkshopVdf>$([System.IO.File]::ReadAllText('$(WorkshopSourceDir)\upload.vdf.template'))</WorkshopVdf>
+      <WorkshopVdf>$(WorkshopVdf.Replace('{ITEM_ID}', '$(WorkshopItemId)'))</WorkshopVdf>
+      <WorkshopVdf>$(WorkshopVdf.Replace('{CONTENT}', '$([System.IO.Path]::GetFullPath("$(WorkshopDistDir)/content").Replace("\", "/"))'))</WorkshopVdf>
+      <WorkshopVdf>$(WorkshopVdf.Replace('{PREVIEW}', '$([System.IO.Path]::GetFullPath("$(WorkshopDistDir)/preview.png").Replace("\", "/"))'))</WorkshopVdf>
+      <WorkshopVdf>$(WorkshopVdf.Replace('{VERSION}', '$(Version)'))</WorkshopVdf>
+      <WorkshopVdf>$(WorkshopVdf.Replace('{DESCRIPTION}', '$(WorkshopDescription)'))</WorkshopVdf>
+    </PropertyGroup>
+    <!-- For SteamCMD: login <user>, then workshop_build_item <path to this file>. -->
+    <WriteLinesToFile File="$(WorkshopDistDir)\upload.vdf" Overwrite="true" Lines="$([MSBuild]::Escape('$(WorkshopVdf)'))" />
+
+    <Message Importance="high" Text="Packaged $(ModFolderName) $(Version):%0A  $(ModDistDir)%0A  $(ZipPath)%0A  $(WorkshopDistDir)/upload.vdf" />
+  </Target>
+
+  <Target Name="Install" DependsOnTargets="Build">
+    <Error Condition="'$(PuckDir)' == ''" Text="Set PuckDir to your Puck folder, e.g. -p:PuckDir=&quot;C:\Program Files (x86)\Steam\steamapps\common\Puck&quot;" />
+    <Error Condition="!Exists('$(PuckDir)')" Text="PuckDir does not exist: $(PuckDir)" />
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(PuckDir)\Plugins\$(ModFolderName)" />
+    <Message Importance="high" Text="Installed to $(PuckDir)\Plugins\$(ModFolderName). Restart Puck to load it." />
+  </Target>
+</Project>

@@ -55,12 +55,35 @@ The mod is built to `src/bin/Release/net4.8/PuckMusicPlayer.dll`.
 The tests cover the player's logic (queue, shuffle, loop, playlists, settings) and the importer.
 You can point at another folder of game DLLs with `dotnet build src -p:PuckLibs=<path>`.
 
-## Installing for testing
+## Installing
 
+**From the Steam Workshop:** subscribe to Puck Music Player, then turn it on in Puck's MODS menu.
+
+**From a GitHub release:**
 1. Run Puck once so it creates its `Plugins` folder.
-2. Create `Puck/Plugins/PuckMusicPlayer/` and copy `PuckMusicPlayer.dll` into it. It must be the only DLL there.
-3. Start Puck and check the MODS menu. The log is at `Puck/Logs/Puck.log`.
+2. Download `PuckMusicPlayer-<version>.zip` from the [releases page](https://github.com/Vint0n/Puck-Music-Player-Mod/releases).
+3. Unzip it into `Puck/Plugins/`, so you get `Puck/Plugins/PuckMusicPlayer/PuckMusicPlayer.dll`.
+   (For Steam that's usually `C:\Program Files (x86)\Steam\steamapps\common\Puck\Plugins`.)
+4. Start Puck and check that Puck Music Player is on in the MODS menu.
 
-## Versioning
+To uninstall, delete the `Puck/Plugins/PuckMusicPlayer` folder. Songs you imported stay in `Puck/Music`.
 
-Releases are tagged `vMAJOR.MINOR.PATCH` and the version lives in `src/PuckMusicPlayer.csproj`.
+**From source:** build as above, then copy the DLL straight into your game with
+
+```
+dotnet build src -c Release -t:Install -p:PuckDir="C:\Program Files (x86)\Steam\steamapps\common\Puck"
+```
+
+Restart Puck after installing. The log is at `Puck/Logs/Puck.log`, and the mod's lines start with `PuckMusicPlayer`.
+
+## Releasing
+
+Versions follow `MAJOR.MINOR.PATCH`. The version lives in `src/PuckMusicPlayer.csproj` and releases
+are tagged `vMAJOR.MINOR.PATCH`. The full checklist, including the Steam Workshop upload, is in
+[docs/RELEASING.md](docs/RELEASING.md). In short:
+
+```
+dotnet build src -c Release -t:Package
+```
+
+builds `dist/PuckMusicPlayer-<version>.zip` for GitHub and `dist/workshop/` for the Steam Workshop.
