@@ -61,7 +61,7 @@ namespace PuckMusicPlayer.Import
         /// <summary>Splits "Artist - Title" file names, for files without tags.</summary>
         public static void GuessFromFileName(string fileName, out string artist, out string title)
         {
-            string name = Path.GetFileNameWithoutExtension(fileName ?? string.Empty).Trim();
+            string name = CleanDownloadName(Path.GetFileNameWithoutExtension(fileName ?? string.Empty));
             int split = name.IndexOf(" - ", StringComparison.Ordinal);
             if (split > 0 && split < name.Length - 3)
             {
@@ -73,6 +73,41 @@ namespace PuckMusicPlayer.Import
                 artist = null;
                 title = name.Length > 0 ? name : null;
             }
+        }
+
+        private static readonly Regex BitrateSuffix = new Regex(@"[\s_-]*\(?\d{2,3}\s?k(bps)?\)?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+        private static readonly Regex VideoNoise = new Regex(
+            @"\s*[\(\[]\s*(official\s+)?(music\s+|lyrics?\s+)?(video|audio|visuali[sz]er|lyrics?)(\s+video)?\s*[\)\]]"
+            + @"|\s*[\(\[]\s*(hd|hq|4k)\s*[\)\]]",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+        private static readonly Regex TrailingVideoWords = new Regex(
+            @"(\s+|\s*[-|]\s*)((official\s+)?(music\s+)?video|official\s+audio|lyrics?(\s+video)?|lyric\s+video|visuali[sz]er|audio|hd|hq|4k)$",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+        /// <summary>
+        /// Tidies names of files downloaded from video sites, so "Kesha - Die Young Lyrics_320k"
+        /// becomes "Kesha - Die Young": drops a bitrate suffix ("_320k", "128kbps"),
+        /// "(Official Video)" style brackets, and trailing "Lyrics", "Lyric Video", "Official Audio"...
+        /// Underscores between words become spaces.
+        /// </summary>
+        public static string CleanDownloadName(string name)
+        {
+            if (string.IsNullOrWhiteSpace(name)) return string.Empty;
+            string cleaned = name.Trim();
+            cleaned = BitrateSuffix.Replace(cleaned, string.Empty);
+            cleaned = VideoNoise.Replace(cleaned, string.Empty);
+            cleaned = cleaned.Replace('_', ' ').Trim();
+            // Several trailing words can stack up: "Lyrics Official Video".
+            for (int i = 0; i < 3; i++)
+            {
+                string next = TrailingVideoWords.Replace(cleaned, string.Empty).Trim();
+                if (next == cleaned || next.Length == 0) break;
+                cleaned = next;
+            }
+            cleaned = string.Join(" ", cleaned.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries));
+            return cleaned.Length > 0 ? cleaned : name.Trim();
         }
 
         /// <summary>Seconds as Puck's drop format, "m:ss.f" (e.g. 62.23 -> "1:02.2").</summary>
@@ -105,14 +140,16 @@ namespace PuckMusicPlayer.Import
         /// </summary>
         public static string SetDrop(string songFolder, double? dropSeconds)
         {
-            string current = Directory.GetFiles(songFolder)
-                .Where(f => string.Equals(Path.GetExtension(f), ".json", StringComparison.OrdinalIgnoreCase))
-                .OrderBy(f => f, StringComparer.Ordinal)
-                .FirstOrDefault();
+            return SetField(songFolder, "drop", dropSeconds.HasValue ? FormatDrop(dropSeconds.Value) : null);
+        }
 
+        /// <summary>Like <see cref="SetDrop"/>, for any string field ("link", "name", ...).</summary>
+        public static string SetField(string songFolder, string key, string value)
+        {
+            string current = JsonPath(songFolder);
             string json = current != null
-                ? WithDrop(File.ReadAllText(current), dropSeconds)
-                : Json(null, Path.GetFileName(songFolder), null, dropSeconds);
+                ? WithField(File.ReadAllText(current), key, value)
+                : WithField(Json(null, Path.GetFileName(songFolder), null, null), key, value);
 
             string next = current != null && string.Equals(Path.GetFileName(current), "song.json", StringComparison.OrdinalIgnoreCase)
                 ? "info.json"
@@ -123,15 +160,42 @@ namespace PuckMusicPlayer.Import
             return nextPath;
         }
 
-        private static readonly Regex DropField = new Regex("\"drop\"\\s*:\\s*(\"(?:[^\"\\\\]|\\\\.)*\"|null|-?[0-9.]+)", RegexOptions.CultureInvariant);
+        /// <summary>The json Puck reads for a song folder (the first .json by name), or null.</summary>
+        public static string JsonPath(string songFolder)
+        {
+            return Directory.GetFiles(songFolder)
+                .Where(f => string.Equals(Path.GetExtension(f), ".json", StringComparison.OrdinalIgnoreCase))
+                .OrderBy(f => f, StringComparer.Ordinal)
+                .FirstOrDefault();
+        }
+
+        /// <summary>Reads one string field from song json text, or null.</summary>
+        public static string ReadField(string json, string key)
+        {
+            Match match = FieldPattern(key).Match(json ?? string.Empty);
+            if (!match.Success || !match.Groups[1].Value.StartsWith("\"", StringComparison.Ordinal)) return null;
+            string quoted = match.Groups[1].Value;
+            return Regex.Unescape(quoted.Substring(1, quoted.Length - 2));
+        }
+
+        private static Regex FieldPattern(string key)
+        {
+            return new Regex("\"" + Regex.Escape(key) + "\"\\s*:\\s*(\"(?:[^\"\\\\]|\\\\.)*\"|null|-?[0-9.]+)", RegexOptions.CultureInvariant);
+        }
 
         /// <summary>Returns <paramref name="json"/> with its "drop" field set, replaced or removed.</summary>
         public static string WithDrop(string json, double? dropSeconds)
         {
-            Match match = DropField.Match(json);
-            if (dropSeconds.HasValue)
+            return WithField(json, "drop", dropSeconds.HasValue ? FormatDrop(dropSeconds.Value) : null);
+        }
+
+        /// <summary>Returns <paramref name="json"/> with a string field set, replaced, or (with null) removed.</summary>
+        public static string WithField(string json, string key, string value)
+        {
+            Match match = FieldPattern(key).Match(json);
+            if (value != null)
             {
-                string field = "\"drop\": \"" + FormatDrop(dropSeconds.Value) + "\"";
+                string field = "\"" + key + "\": \"" + EscapeJson(value) + "\"";
                 if (match.Success) return json.Substring(0, match.Index) + field + json.Substring(match.Index + match.Length);
 
                 int close = json.LastIndexOf('}');

@@ -11,3 +11,7 @@ All notable changes to Puck Music Player. Versions follow `MAJOR.MINOR.PATCH`
 - Automatic drop detection for imported songs (the song's biggest build-up-and-drop).
 - Client-side music player with playlists, controls and a "when to play" setting.
 - Packaging for GitHub releases and the Steam Workshop.
+- IMPORT tab in the player panel: open the import folder, see recent imports, and fill in missing
+  covers and Spotify links for songs already in the Music folder.
+- Imports look up a missing cover online (iTunes, then Deezer) and add a Spotify search link.
+  Can be turned off; the setting lives in `Puck/MusicPlayer/importer.json`.

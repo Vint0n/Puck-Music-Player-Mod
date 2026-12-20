@@ -238,6 +238,22 @@ namespace PuckMusicPlayer.Tests
         }
 
         [Theory]
+        [InlineData("Joji - Slow Dancing In The Dark Lyrics_320k", "Joji - Slow Dancing In The Dark")]
+        [InlineData("Tiffany Day - AMERICAN GIRL Lyric Video_320k", "Tiffany Day - AMERICAN GIRL")]
+        [InlineData("Kesha - Die Young Lyrics_320k", "Kesha - Die Young")]
+        [InlineData("Avicii - Levels (Official Video) [HD]", "Avicii - Levels")]
+        [InlineData("Daft_Punk_-_One_More_Time_128kbps", "Daft Punk - One More Time")]
+        [InlineData("Artist - Song (Official Music Video)", "Artist - Song")]
+        [InlineData("Artist - Song - Official Audio", "Artist - Song")]
+        [InlineData("Buggles - Video Killed the Radio Star", "Buggles - Video Killed the Radio Star")]
+        [InlineData("Lyrics", "Lyrics")]
+        [InlineData("beke - 001deeper", "beke - 001deeper")]
+        public void CleansDownloadedFileNames(string name, string expected)
+        {
+            Assert.Equal(expected, SongFolder.CleanDownloadName(name));
+        }
+
+        [Theory]
         [InlineData(62.23, "1:02.2")]
         [InlineData(0, "0:00.0")]
         [InlineData(59.96, "1:00.0")]

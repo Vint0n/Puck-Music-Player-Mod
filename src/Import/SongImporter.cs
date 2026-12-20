@@ -27,6 +27,13 @@ namespace PuckMusicPlayer.Import
         public double? DropSeconds { get; set; }
 
         public bool HasCover { get; set; }
+
+        /// <summary>Where the cover came from: "file", "image next to it", "iTunes", "Deezer", or null for none.</summary>
+        public string CoverSource { get; set; }
+
+        /// <summary>The Spotify (search) link written to song.json, or null.</summary>
+        public string Link { get; set; }
+
     }
 
     /// <summary>
@@ -44,9 +51,16 @@ namespace PuckMusicPlayer.Import
         private readonly string musicDirectory;
         private readonly string stagingDirectory;
         private readonly Func<string, IAudioDecoder> openDecoder;
+        private readonly SongInfoLookup lookup;
+        private readonly Func<bool> lookUpOnline;
 
-        public SongImporter(string musicDirectory, string stagingDirectory, Func<string, IAudioDecoder> openDecoder)
+        /// <param name="lookup">Finds missing covers and Spotify links online; null to never look anything up.</param>
+        /// <param name="lookUpOnline">Asked before each import, so the setting can change at any time.</param>
+        public SongImporter(string musicDirectory, string stagingDirectory, Func<string, IAudioDecoder> openDecoder,
+            SongInfoLookup lookup = null, Func<bool> lookUpOnline = null)
         {
+            this.lookup = lookup;
+            this.lookUpOnline = lookUpOnline ?? (() => true);
             this.musicDirectory = musicDirectory ?? throw new ArgumentNullException(nameof(musicDirectory));
             this.stagingDirectory = stagingDirectory ?? throw new ArgumentNullException(nameof(stagingDirectory));
             this.openDecoder = openDecoder ?? throw new ArgumentNullException(nameof(openDecoder));
@@ -81,18 +95,40 @@ namespace PuckMusicPlayer.Import
 
             byte[] cover = tags.CoverData;
             string coverExtension = tags.CoverExtension;
+            string coverSource = cover != null ? "file" : null;
             string sideCover = FindSideCover(sourcePath);
             if (cover == null && sideCover != null)
             {
                 cover = File.ReadAllBytes(sideCover);
                 coverExtension = Id3Reader.ImageExtension(cover);
                 if (coverExtension == null) cover = null;
+                else coverSource = "image next to it";
+            }
+
+            string link = null;
+            if (lookup != null && lookUpOnline())
+            {
+                SongInfo info = cover == null ? lookup.Find(artist, title, wantCover: true, wantLink: false) : null;
+                if (info != null)
+                {
+                    if (cover == null && info.CoverData != null)
+                    {
+                        cover = info.CoverData;
+                        coverExtension = info.CoverExtension;
+                        coverSource = info.Source;
+                    }
+                }
+            }
+            // A Spotify search link needs no lookup, so every song with an artist and title gets one.
+            if (!string.IsNullOrWhiteSpace(artist) && !string.IsNullOrWhiteSpace(title))
+            {
+                link = SongInfoLookup.SpotifySearchLink(artist, title);
             }
 
             Directory.CreateDirectory(musicDirectory);
             string id = SongFolder.UniqueName(musicDirectory, SongFolder.BaseName(artist, title, sourcePath));
             string destination = Path.Combine(musicDirectory, id);
-            string json = SongFolder.Json(artist, title, null, drop);
+            string json = SongFolder.Json(artist, title, link, drop);
 
             // Build the folder elsewhere and move it in whole. Directory.Move can't cross
             // drives, so when Music is on another drive (Puck's --musicPath) the folder is
@@ -123,6 +159,8 @@ namespace PuckMusicPlayer.Import
                     Title = title,
                     DropSeconds = drop,
                     HasCover = cover != null,
+                    CoverSource = coverSource,
+                    Link = link,
                 };
             }
             catch
