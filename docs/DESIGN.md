@@ -66,17 +66,45 @@ and goals through `GoalScored`. That's all a client-side player needs.
 
 ## Mod design
 
-### 1. Importer
-- Watch an import folder, `Puck/MusicPlayer/Import/`. Every `.mp3` or `.ogg` dropped there becomes a
-  song folder in `Puck/Music/`:
-  - Folder name: `Artist - Title` from the ID3 tags (else the file name), trimmed to 64 UTF-8 bytes,
-    with illegal characters removed and duplicates numbered.
-  - `song.mp3`: the file, moved in.
-  - `song.json`: artist and name from the tags. `drop` uses a configurable default, and can be
-    edited per song in the player.
-  - `cover.jpg` / `cover.png`: the embedded album art (ID3 `APIC`), if any.
-- The ID3 reader is written in the mod itself (a small parser), so the mod stays one DLL.
-- The game's own folder watcher then loads the new songs.
+### 1. Importer (`src/Import/`)
+- `ImportService` watches `Puck/MusicPlayer/Import/` (and polls every second, since watchers miss
+  events on some drives). A file is imported once it has stopped changing for a second and no other
+  program has it open, so half-copied files are left alone.
+- Each `.mp3` or `.ogg` becomes `Puck/Music/<Artist - Title>/`:
+  - Name: artist and title from the ID3 tags, else `Artist - Title` from the file name, else the
+    file name. Characters Windows rejects are removed, the name is cut to 61 UTF-8 bytes (the sync
+    limit), and clashes become `Name (2)`, `Name (3)`, ...
+  - `song.mp3` / `song.ogg`: a copy of the file. The original is deleted afterwards.
+  - `song.json`: `artist`, `name` and `drop`.
+  - `cover.jpg` / `cover.png`: the embedded front cover (ID3 `APIC`), or an image with the same
+    name next to the audio file (`My Song.jpg` beside `My Song.mp3`).
+- The folder is built in `Puck/MusicPlayer/.staging/` and moved into `Music` in one step, so Puck
+  never loads a half-written song. If `Music` is on another drive (`--musicPath`), the folder is
+  built in place and the audio file is renamed into place last.
+- Files that can't be imported move to `Import/Failed/` with a `.txt` saying why.
+- `Id3Reader` is a small parser written for the mod (ID3v2.2 to 2.4, plus ID3v1), so the mod stays
+  one DLL. Decoding uses the game's own `AudioUtils.Open` (NLayer and NVorbis).
+
+#### Drop detection (`DropDetector`)
+Like a visualizer's beat detection, but on a loudness envelope instead of a full spectrum:
+
+1. Decode the whole song and cut it into ~46 ms windows. Each window gets two energies: the full
+   signal and the bass (2-pole low-pass at 150 Hz). Both are normalised and averaged.
+2. Score every moment *t* by `log(1 + contrast) * loudness * sustain`:
+   - contrast: energy of the next 16 s over the previous 8 s, capped at 10;
+   - loudness: the next 16 s relative to the song's loud level (90th percentile);
+   - sustain: the share of those 16 s that stays above 70% of the loud level.
+3. The best moment is the drop, snapped to the sharpest energy rise within a second.
+
+So a drop is a big, long, bass-heavy section that starts right after a quieter build-up. A short burst,
+or a section that only steps up a little from what came before, scores lower. On "beke - 001deeper"
+it finds 1:02.2 against the hand-set 1:02. A 4-minute song takes about 2 seconds, on the import thread.
+Songs with no clear drop get no `drop` field (Puck then never uses them for goals).
+
+#### Editing drops later
+Puck only reloads a song when one of its file paths changes, so `SongFolder.SetDrop` writes the new
+json under the other name (`song.json` <-> `info.json`) and deletes the old one. Puck's watcher then
+reloads the song. `ImportService.RedetectDrop(folder)` runs detection again for an existing song.
 
 ### 2. Client-side playback
 - A setting picks the **source**: *My music* or *Server music*.
