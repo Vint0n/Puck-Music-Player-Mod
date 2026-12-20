@@ -1,0 +1,175 @@
+using System;
+using UnityEngine;
+using UnityEngine.UIElements;
+
+namespace PuckMusicPlayer.Player.UI
+{
+    /// <summary>
+    /// Small helpers to build the panel in code. Everything is styled inline, so the panel looks the same
+    /// whatever style sheets the game loads, and needs no UXML or USS assets (the mod must be one DLL).
+    /// </summary>
+    internal static class Ui
+    {
+        public static readonly Color WindowColor = new Color(0.07f, 0.08f, 0.10f, 0.96f);
+        public static readonly Color SurfaceColor = new Color(1f, 1f, 1f, 0.05f);
+        public static readonly Color ButtonColor = new Color(1f, 1f, 1f, 0.10f);
+        public static readonly Color ButtonHoverColor = new Color(1f, 1f, 1f, 0.18f);
+        public static readonly Color AccentColor = new Color(0.25f, 0.55f, 1f, 1f);
+        public static readonly Color AccentHoverColor = new Color(0.36f, 0.63f, 1f, 1f);
+        public static readonly Color TextColor = new Color(0.95f, 0.96f, 0.98f, 1f);
+        public static readonly Color MutedTextColor = new Color(0.66f, 0.69f, 0.75f, 1f);
+        public static readonly Color ErrorTextColor = new Color(1f, 0.55f, 0.5f, 1f);
+        public static readonly Color TrackColor = new Color(1f, 1f, 1f, 0.15f);
+
+        public static VisualElement Row()
+        {
+            VisualElement row = new VisualElement();
+            row.style.flexDirection = FlexDirection.Row;
+            row.style.alignItems = Align.Center;
+            return row;
+        }
+
+        public static VisualElement Column()
+        {
+            VisualElement column = new VisualElement();
+            column.style.flexDirection = FlexDirection.Column;
+            return column;
+        }
+
+        public static VisualElement Spacer()
+        {
+            VisualElement spacer = new VisualElement();
+            spacer.style.flexGrow = 1;
+            return spacer;
+        }
+
+        public static Label Label(string text, int size = 14, bool bold = false, bool muted = false)
+        {
+            Label label = new Label(text);
+            label.style.fontSize = size;
+            label.style.color = muted ? MutedTextColor : TextColor;
+            label.style.unityFontStyleAndWeight = bold ? FontStyle.Bold : FontStyle.Normal;
+            label.style.marginLeft = 0;
+            label.style.marginRight = 0;
+            label.style.paddingLeft = 0;
+            label.style.paddingRight = 0;
+            label.style.whiteSpace = WhiteSpace.NoWrap;
+            label.style.overflow = Overflow.Hidden;
+            label.style.textOverflow = TextOverflow.Ellipsis;
+            label.pickingMode = PickingMode.Ignore;
+            return label;
+        }
+
+        /// <summary>A flat button. <paramref name="selected"/> paints it in the accent color.</summary>
+        public static Button Button(string text, Action onClick, bool selected = false, int size = 13)
+        {
+            Button button = new Button(() => Safe(onClick)) { text = text };
+            Color normal = selected ? AccentColor : ButtonColor;
+            Color hover = selected ? AccentHoverColor : ButtonHoverColor;
+            IStyle style = button.style;
+            style.backgroundColor = normal;
+            style.color = TextColor;
+            style.fontSize = size;
+            style.unityFontStyleAndWeight = FontStyle.Bold;
+            style.unityTextAlign = TextAnchor.MiddleCenter;
+            SetBorder(style, 0f, Color.clear);
+            SetRadius(style, 4f);
+            style.paddingLeft = 10;
+            style.paddingRight = 10;
+            style.paddingTop = 5;
+            style.paddingBottom = 5;
+            style.marginLeft = 0;
+            style.marginRight = 6;
+            style.marginTop = 0;
+            style.marginBottom = 0;
+            style.flexShrink = 0;
+            button.RegisterCallback<PointerEnterEvent>(_ => button.style.backgroundColor = hover);
+            button.RegisterCallback<PointerLeaveEvent>(_ => button.style.backgroundColor = normal);
+            return button;
+        }
+
+        public static TextField TextField(string placeholder)
+        {
+            TextField field = new TextField { maxLength = Core.PlaylistStore.MaxNameLength };
+            field.style.flexGrow = 1;
+            field.style.marginLeft = 0;
+            field.style.marginRight = 6;
+            field.style.fontSize = 13;
+            field.textEdition.placeholder = placeholder;
+            VisualElement input = field.Q(className: TextInputBaseField<string>.inputUssClassName) ?? field;
+            input.style.backgroundColor = new Color(0f, 0f, 0f, 0.35f);
+            input.style.color = TextColor;
+            SetBorder(input.style, 1f, new Color(1f, 1f, 1f, 0.2f));
+            SetRadius(input.style, 4f);
+            input.style.paddingLeft = 6;
+            input.style.paddingTop = 4;
+            input.style.paddingBottom = 4;
+            return field;
+        }
+
+        public static ScrollView ScrollView()
+        {
+            ScrollView scroll = new ScrollView(ScrollViewMode.Vertical);
+            scroll.style.flexGrow = 1;
+            scroll.horizontalScrollerVisibility = ScrollerVisibility.Hidden;
+            scroll.style.backgroundColor = SurfaceColor;
+            SetRadius(scroll.style, 6f);
+            scroll.contentContainer.style.paddingLeft = 6;
+            scroll.contentContainer.style.paddingRight = 6;
+            scroll.contentContainer.style.paddingTop = 6;
+            scroll.contentContainer.style.paddingBottom = 6;
+            return scroll;
+        }
+
+        public static void SetBorder(IStyle style, float width, Color color)
+        {
+            style.borderLeftWidth = width;
+            style.borderRightWidth = width;
+            style.borderTopWidth = width;
+            style.borderBottomWidth = width;
+            style.borderLeftColor = color;
+            style.borderRightColor = color;
+            style.borderTopColor = color;
+            style.borderBottomColor = color;
+        }
+
+        public static void SetRadius(IStyle style, float radius)
+        {
+            style.borderTopLeftRadius = radius;
+            style.borderTopRightRadius = radius;
+            style.borderBottomLeftRadius = radius;
+            style.borderBottomRightRadius = radius;
+        }
+
+        public static void SetPadding(IStyle style, float padding)
+        {
+            style.paddingLeft = padding;
+            style.paddingRight = padding;
+            style.paddingTop = padding;
+            style.paddingBottom = padding;
+        }
+
+        public static string FormatTime(float seconds)
+        {
+            if (float.IsNaN(seconds) || seconds < 0f)
+            {
+                seconds = 0f;
+            }
+            int total = (int)seconds;
+            return (total / 60) + ":" + (total % 60).ToString("00");
+        }
+
+        /// <summary>Runs a click handler, logging instead of letting an exception escape into the UI.</summary>
+        private static void Safe(Action action)
+        {
+            try
+            {
+                action?.Invoke();
+            }
+            catch (Exception e)
+            {
+                Plugin.Log.Exception("Music player button failed", e);
+            }
+        }
+    }
+}

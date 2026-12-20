@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using HarmonyLib;
+using PuckMusicPlayer.Player;
 using PuckMusicPlayer.Import;
 
 namespace PuckMusicPlayer
@@ -28,6 +29,11 @@ namespace PuckMusicPlayer
             {
                 harmony = new Harmony(Id);
                 harmony.PatchAll(typeof(Plugin).Assembly);
+                if (!PlayerModule.Enable())
+                {
+                    OnDisable();
+                    return false;
+                }
                 StartImporter();
                 Log.Info("Enabled");
                 return true;
@@ -60,6 +66,8 @@ namespace PuckMusicPlayer
         {
             try
             {
+                // Hand the music back to the game before the patches go.
+                PlayerModule.Disable();
                 importService?.Dispose();
                 importService = null;
                 harmony?.UnpatchSelf();
