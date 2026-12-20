@@ -1,0 +1,115 @@
+# Design notes
+
+These are the findings from decompiling Puck's music code (`Puck.dll`, `Puck.Core.dll`, `Puck.UI.dll`),
+and the design for the mod that follows from them.
+
+## How vanilla Puck plays music
+
+### The Music folder
+`SongLibrary` loads every subfolder of `./Music` (override: `--musicPath`). It watches the folder,
+so songs added while the game runs are picked up without a restart.
+
+Each subfolder is one song (`Song` class):
+
+| File | Rule |
+| --- | --- |
+| Audio | The first `.mp3` or `.ogg` in the folder. Required. |
+| Cover | The first `.png`, `.jpg` or `.jpeg`. Optional. |
+| Config | The first `.json`. Optional. |
+
+The file names themselves don't matter. **The folder name is the song's id.** That id is what the server
+sends to clients, and it must fit in 64 UTF-8 bytes or the song is skipped.
+
+`song.json` (`SongConfig`):
+
+```json
+{
+    "artist": "beke",
+    "name": "001deeper",
+    "link": "https://open.spotify.com/track/...",
+    "drop": "1:02"
+}
+```
+
+- `name` falls back to the folder name, `artist` to empty.
+- `link` must be http or https. The game shows a Spotify or SoundCloud button for it.
+- `drop` is `seconds` or `m:ss`. **Only songs with a drop are used for goal music.** On a goal, the
+  game jumps to the drop, timed so the drop hits when the replay starts.
+- `length` is only used by dedicated servers that have no audio file.
+
+### Who decides what plays
+- `AudioManager` is a network singleton. It holds a `NetworkVariable<MusicState>` with the song id,
+  position, and whether it's playing.
+- **Online:** the server (`MusicSession`) picks songs and publishes `MusicState`. Each client looks up
+  the song id in **its own** Music folder and plays its local copy. If a client doesn't have that song,
+  it plays nothing. The in-game skip button does nothing on clients.
+- **Main menu / offline:** `AudioManager` isn't spawned, so the client shuffles its own library locally.
+- Moderators can use `/music list | play | seek | pause | resume | next` to change it for everyone.
+
+### When it plays
+`StandardGameMode.Server_ApplyMusicForGamePhase` runs on every phase change:
+
+- `Play`: music pauses.
+- `BlueScore` / `RedScore`: jump to a song's drop (see above).
+- Any other phase (`Warmup`, `PreGame`, `FaceOff`, `Replay`, `Intermission`, `GameOver`, `PostGame`):
+  resume, or start the next song if the current one would end before the break does.
+
+Clients see the phase through `GlobalStateManager.GameState` and the `GameStateChanged` event,
+and goals through `GoalScored`. That's all a client-side player needs.
+
+### Mods
+- Puck loads `Plugins/<folder>/` (and Steam Workshop items). It takes the **first DLL** in the folder
+  and creates the first class that implements `IPuckPlugin` (`bool OnEnable()`, `bool OnDisable()`).
+  So the mod has to be a single DLL with no extra dependency DLLs.
+- Harmony 2 (`0Harmony.dll`) ships with the game.
+- NLayer (mp3) and NVorbis (ogg) ship with the game too, so decoding needs no extra libraries.
+
+## Mod design
+
+### 1. Importer
+- Watch an import folder, `Puck/MusicPlayer/Import/`. Every `.mp3` or `.ogg` dropped there becomes a
+  song folder in `Puck/Music/`:
+  - Folder name: `Artist - Title` from the ID3 tags (else the file name), trimmed to 64 UTF-8 bytes,
+    with illegal characters removed and duplicates numbered.
+  - `song.mp3`: the file, moved in.
+  - `song.json`: artist and name from the tags. `drop` uses a configurable default, and can be
+    edited per song in the player.
+  - `cover.jpg` / `cover.png`: the embedded album art (ID3 `APIC`), if any.
+- The ID3 reader is written in the mod itself (a small parser), so the mod stays one DLL.
+- The game's own folder watcher then loads the new songs.
+
+### 2. Client-side playback
+- A setting picks the **source**: *My music* or *Server music*.
+- *Server music* is vanilla behaviour.
+- *My music*: Harmony prefixes on `MusicPlayback.Client_ApplyMusicState` and
+  `Client_ApplyForcedMusicState` stop the client from following the server. The mod's own player
+  then plays from the user's playlists, on the game's music mixer group so the Music volume slider
+  still works, and on the arena speakers like vanilla.
+- Nothing is sent to the server, so other players are unaffected.
+
+### 3. When to play
+Each context can be switched on or off:
+
+| Context | Phases |
+| --- | --- |
+| Main menu | not connected |
+| Warmup | `Warmup` |
+| Goals | `BlueScore`, `RedScore`, `Replay` (starts at the song's drop) |
+| Breaks | `PreGame`, `FaceOff`, `Intermission`, `GameOver`, `PostGame` |
+| During play | `Play` |
+
+Presets: **Always** (everything on), **Vanilla** (everything but *During play*), **Goals only**,
+**Warmup only**, **Main menu only**.
+
+### 4. Player and playlists
+- Controls: play/pause, next, previous, seek, loop (off / one / all), shuffle.
+- Playlists: create, rename, delete, add and remove songs, reorder. A built-in *All songs* playlist.
+- Saved as JSON in `Puck/MusicPlayer/` (`settings.json`, `playlists.json`).
+- An in-game panel built with Unity UI Toolkit (the game's UI framework), plus rebindable hotkeys.
+
+## Caveats
+- **Hosting:** if a player hosts a server, their imported songs are in their `Puck/Music`, so the
+  server can pick them for everyone. Players who don't have those songs hear nothing for that song.
+  That's how vanilla works too, but importing makes it more likely.
+- Any game update can change these internals. The Harmony patches are kept small and in one place
+  so they're quick to fix.

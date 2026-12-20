@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net4.8</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>PuckMusicPlayer</AssemblyName>
+    <RootNamespace>PuckMusicPlayer</RootNamespace>
+    <Version>0.1.0</Version>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <!-- Folder holding the game's managed DLLs (Puck_Data/Managed). Override with -p:PuckLibs=... -->
+    <PuckLibs Condition="'$(PuckLibs)' == ''">$(MSBuildThisFileDirectory)..\libs</PuckLibs>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Reference assemblies so the project builds on any OS without .NET Framework installed. -->
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies.net48" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The game's own assemblies. They ship with Puck, so they are never copied into the build. -->
+    <Libs Include="$(PuckLibs)\*.dll" Exclude="$(PuckLibs)\System.*.dll;$(PuckLibs)\mscorlib.dll;$(PuckLibs)\netstandard.dll" />
+    <Reference Include="@(Libs)">
+      <HintPath>%(Libs.FullPath)</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+</Project>

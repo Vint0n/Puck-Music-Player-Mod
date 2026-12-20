@@ -1,0 +1,9 @@
+# Game assemblies: copy them from Puck/Puck_Data/Managed, never commit them
+libs/
+
+bin/
+obj/
+*.user
+.vs/
+.vscode/
+.idea/
