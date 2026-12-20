@@ -14,6 +14,9 @@ namespace PuckMusicPlayer.Player.UI
         /// <summary>The song whose drop editor is open under its row, or null.</summary>
         private string editingDropSongId;
         private TextField dropField;
+
+        /// <summary>What is typed in the drop box, kept so a redraw (a new song, a pause) doesn't wipe it. Null until typed.</summary>
+        private string dropText;
         private string dropMessage;
         private bool dropMessageIsError;
 
@@ -49,6 +52,7 @@ namespace PuckMusicPlayer.Player.UI
             return Ui.Button(text, () =>
             {
                 editingDropSongId = editing ? null : song.Id;
+                dropText = null;
                 dropMessage = null;
                 MarkDirty();
             }, editing, 11);
@@ -76,7 +80,11 @@ namespace PuckMusicPlayer.Player.UI
             VisualElement row = Ui.Row();
             dropField = Ui.TextField("m:ss");
             dropField.maxLength = 12;
-            dropField.value = song.DropPosition.HasValue ? SongFolder.FormatDrop(song.DropPosition.Value) : string.Empty;
+            dropField.name = "DropField";
+            dropField.value = dropText ?? (song.DropPosition.HasValue ? SongFolder.FormatDrop(song.DropPosition.Value) : string.Empty);
+            // Once something is typed, a redraw puts the caret back instead of selecting it all for the next key to replace.
+            dropField.selectAllOnFocus = dropText == null;
+            dropField.RegisterValueChangedCallback(e => dropText = e.newValue);
             dropField.RegisterCallback<KeyDownEvent>(e =>
             {
                 if (e.keyCode == KeyCode.Return || e.keyCode == KeyCode.KeypadEnter)
@@ -91,6 +99,7 @@ namespace PuckMusicPlayer.Player.UI
             Button now = Ui.Button("USE CURRENT TIME", () => SaveDrop(song, controller.Position), size: 11);
             now.SetEnabled(isPlaying);
             now.tooltip = "Set the drop to where this song is playing now";
+            Ui.AttachHint(now);
             row.Add(now);
 
             bool detecting = detectingDropSongId != null;
@@ -101,6 +110,7 @@ namespace PuckMusicPlayer.Player.UI
             Button clear = Ui.Button("CLEAR", () => SaveDrop(song, null), size: 11);
             clear.SetEnabled(song.DropPosition.HasValue);
             clear.tooltip = "Without a drop, the song isn't used for goal music";
+            Ui.AttachHint(clear);
             row.Add(clear);
             editor.Add(row);
 
@@ -145,6 +155,7 @@ namespace PuckMusicPlayer.Player.UI
             try
             {
                 SongFolder.SetDrop(SongFolderOf(song), seconds);
+                dropText = null; // Show the saved value, not what was typed.
                 ShowDropMessage(seconds.HasValue ? "Drop saved at " + SongFolder.FormatDrop(seconds.Value) + "." : "Drop cleared.", false);
             }
             catch (Exception e)

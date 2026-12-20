@@ -7,7 +7,7 @@ using UnityEngine.UIElements;
 
 namespace PuckMusicPlayer.Player.UI
 {
-    /// <summary>The Settings page: every option on one scrolling page, in sections.</summary>
+    /// <summary>The Settings page: a row of tabs, each with a short list of options.</summary>
     internal partial class PlayerPanel
     {
         private static readonly (PlayContext Context, string Name, string Description)[] ContextRows =
@@ -35,21 +35,133 @@ namespace PuckMusicPlayer.Player.UI
         /// <summary>True while a hotkey is being rebound, and on the frame it was, so the new key doesn't also fire.</summary>
         public bool IsRebinding => rebindSetter != null || rebindEndedFrame == Time.frameCount;
 
+        /// <summary>The tabs along the top of the Settings page. Each shows only its own options, so nothing needs a long scroll.</summary>
+        private enum SettingsTab
+        {
+            Playback,
+            SoundAndMiniPlayer,
+            Hotkeys,
+            AddingSongs,
+            Sharing,
+        }
+
+        private static readonly (SettingsTab Tab, IconKind Icon, string Name)[] SettingsTabs =
+        {
+            (SettingsTab.Playback, IconKind.Play, "Playback"),
+            (SettingsTab.SoundAndMiniPlayer, IconKind.Music, "Sound & mini player"),
+            (SettingsTab.Hotkeys, IconKind.Keyboard, "Hotkeys"),
+            (SettingsTab.AddingSongs, IconKind.Folder, "Adding songs"),
+            (SettingsTab.Sharing, IconKind.Share, "Sharing"),
+        };
+
+        private SettingsTab settingsTab = SettingsTab.Playback;
+
         private void RenderSettingsPage()
         {
-            ScrollView scroll = new ScrollView(ScrollViewMode.Vertical) { name = "Settings" };
-            scroll.style.flexGrow = 1;
-            scroll.horizontalScrollerVisibility = ScrollerVisibility.Hidden;
-            Ui.SetPadding(scroll.contentContainer.style, 20f);
-            content.Add(scroll);
+            VisualElement top = Ui.Column();
+            top.style.flexShrink = 0;
+            top.style.paddingLeft = 20;
+            top.style.paddingRight = 20;
+            top.style.paddingTop = 20;
+            content.Add(top);
 
             Label title = Ui.Label("Settings", 28, bold: true);
-            title.style.marginBottom = 4;
-            scroll.Add(title);
+            title.style.marginBottom = 12;
+            top.Add(title);
 
+            VisualElement tabs = Ui.Row();
+            tabs.style.flexWrap = Wrap.Wrap;
+            tabs.style.paddingBottom = 10;
+            tabs.style.borderBottomWidth = 1;
+            tabs.style.borderBottomColor = new Color(1f, 1f, 1f, 0.08f);
+            foreach ((SettingsTab tab, IconKind icon, string name) in SettingsTabs)
+            {
+                tabs.Add(SettingsTabButton(tab, icon, name));
+            }
+            top.Add(tabs);
+
+            // One scroll view per tab, so each tab keeps its own scroll position across redraws.
+            ScrollView scroll = new ScrollView(ScrollViewMode.Vertical) { name = "Settings" + settingsTab };
+            scroll.style.flexGrow = 1;
+            scroll.style.flexShrink = 1;
+            scroll.style.minHeight = 0;
+            scroll.horizontalScrollerVisibility = ScrollerVisibility.Hidden;
+            Ui.SetPadding(scroll.contentContainer.style, 20f);
+            scroll.contentContainer.style.paddingTop = 6;
+            content.Add(scroll);
+
+            switch (settingsTab)
+            {
+                case SettingsTab.Playback:
+                    RenderPlaybackSettings(scroll);
+                    break;
+                case SettingsTab.SoundAndMiniPlayer:
+                    RenderSoundSettings(scroll);
+                    break;
+                case SettingsTab.Hotkeys:
+                    RenderHotkeySettings(scroll);
+                    break;
+                case SettingsTab.AddingSongs:
+                    scroll.Add(SectionTitle("Import folder"));
+                    scroll.Add(ChoiceRow("Import folder",
+                        "Drop mp3 or ogg files here, even while the game runs. They show up in All songs a few seconds later.",
+                        ("Open import folder", false, OpenImportFolderFromButton)));
+                    RenderImportSettings(scroll);
+                    break;
+                case SettingsTab.Sharing:
+                    RenderSettingsExtras(scroll);
+                    if (scroll.contentContainer.childCount == 0)
+                    {
+                        scroll.Add(SectionTitle("Sharing"));
+                        scroll.Add(Note("Sharing isn't available in this build."));
+                    }
+                    break;
+            }
+        }
+
+        private VisualElement SettingsTabButton(SettingsTab tab, IconKind icon, string name)
+        {
+            bool selected = settingsTab == tab;
+            VisualElement button = Ui.Row();
+            button.style.flexShrink = 0;
+            button.style.paddingLeft = 12;
+            button.style.paddingRight = 14;
+            button.style.paddingTop = 7;
+            button.style.paddingBottom = 7;
+            button.style.marginRight = 6;
+            button.style.marginBottom = 4;
+            Ui.SetRadius(button.style, 16f);
+            Color normal = selected ? Ui.TextColor : new Color(1f, 1f, 1f, 0.08f);
+            button.style.backgroundColor = normal;
+            Color ink = selected ? Ui.WindowColorOpaque : Ui.TextColor;
+            button.Add(Icons.Image(icon, ink, 14));
+            Label label = Ui.Label(name, 13, bold: true);
+            label.style.color = ink;
+            label.style.marginLeft = 6;
+            label.pickingMode = PickingMode.Ignore;
+            button.Add(label);
+            if (!selected)
+            {
+                button.RegisterCallback<PointerEnterEvent>(_ => button.style.backgroundColor = new Color(1f, 1f, 1f, 0.14f));
+                button.RegisterCallback<PointerLeaveEvent>(_ => button.style.backgroundColor = normal);
+            }
+            button.RegisterCallback<ClickEvent>(_ => Ui.Safe(() =>
+            {
+                if (settingsTab == tab)
+                {
+                    return;
+                }
+                EndRebind();
+                settingsTab = tab;
+                MarkDirty();
+            }));
+            return button;
+        }
+
+        private void RenderPlaybackSettings(VisualElement scroll)
+        {
             PlayerSettings settings = controller.Settings;
 
-            // Music
             scroll.Add(SectionTitle("Music"));
             MusicSource source = settings.Source;
             scroll.Add(ChoiceRow("Whose music plays",
@@ -59,7 +171,6 @@ namespace PuckMusicPlayer.Player.UI
                 ("My music", source == MusicSource.MyMusic, () => controller.SetSource(MusicSource.MyMusic)),
                 ("Server music", source == MusicSource.Server, () => controller.SetSource(MusicSource.Server))));
 
-            // When to play
             scroll.Add(SectionTitle("When to play"));
             if (source != MusicSource.MyMusic)
             {
@@ -85,7 +196,6 @@ namespace PuckMusicPlayer.Player.UI
                     () => controller.SetContext(context, !allowed)));
             }
 
-            // Goals
             scroll.Add(SectionTitle("On a goal"));
             bool jump = settings.JumpToDropOnGoals;
             scroll.Add(ChoiceRow("When someone scores",
@@ -94,15 +204,18 @@ namespace PuckMusicPlayer.Player.UI
                     : "The song just keeps playing. No skip and no jump to the drop.",
                 ("Jump to the drop", jump, () => controller.SetJumpToDrop(true)),
                 ("Keep playing", !jump, () => controller.SetJumpToDrop(false))));
+        }
 
-            // Sound
+        private void RenderSoundSettings(VisualElement scroll)
+        {
+            PlayerSettings settings = controller.Settings;
+
             scroll.Add(SectionTitle("Sound"));
             bool dry = settings.DryAudio;
             scroll.Add(ToggleRow("Play music dry",
                 "In the arena, play music straight to your headphones instead of through the arena's speakers. Works with My music and Server music.",
                 dry, () => controller.SetDryAudio(!dry)));
 
-            // Mini player
             scroll.Add(SectionTitle("Mini player"));
             MiniPlayerMode mode = settings.MiniPlayer.Mode;
             scroll.Add(ChoiceRow("Now-playing card",
@@ -111,24 +224,17 @@ namespace PuckMusicPlayer.Player.UI
                 ("Always on", mode == MiniPlayerMode.AlwaysOn, () => controller.SetMiniPlayerMode(MiniPlayerMode.AlwaysOn)),
                 ("Off", mode == MiniPlayerMode.Off, () => controller.SetMiniPlayerMode(MiniPlayerMode.Off)),
                 ("Reset position", false, controller.ResetMiniPlayerPosition)));
+        }
 
-            // Hotkeys
+        private void RenderHotkeySettings(VisualElement scroll)
+        {
             scroll.Add(SectionTitle("Hotkeys"));
-            HotkeySettings keys = settings.Hotkeys;
+            HotkeySettings keys = controller.Settings.Hotkeys;
             scroll.Add(HotkeyRow("Open or close this window", keys, k => k.TogglePanel, (k, v) => k.TogglePanel = v));
             scroll.Add(HotkeyRow("Play / pause", keys, k => k.PlayPause, (k, v) => k.PlayPause = v));
             scroll.Add(HotkeyRow("Next song", keys, k => k.Next, (k, v) => k.Next = v));
             scroll.Add(HotkeyRow("Previous song", keys, k => k.Previous, (k, v) => k.Previous = v));
             scroll.Add(Note("Click a key, then press the new one. Escape cancels, Backspace clears it. Hotkeys don't fire while you type in chat."));
-
-            // Adding songs
-            scroll.Add(SectionTitle("Adding songs"));
-            scroll.Add(ChoiceRow("Import folder",
-                "Drop mp3 or ogg files here, even while the game runs. They show up in All songs a few seconds later.",
-                ("Open import folder", false, OpenImportFolderFromButton)));
-            RenderImportSettings(scroll);
-
-            RenderSettingsExtras(scroll);
         }
 
         private static Label SectionTitle(string text)

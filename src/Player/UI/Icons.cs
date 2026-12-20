@@ -106,6 +106,7 @@ namespace PuckMusicPlayer.Player.UI
             Color hover = primary ? new Color(0.88f, 0.9f, 0.94f, 1f) : Ui.ButtonHoverColor;
 
             Button button = new Button(() => Ui.Safe(onClick)) { text = string.Empty, tooltip = tooltip };
+            Ui.AttachHint(button);
             IStyle style = button.style;
             style.width = size;
             style.height = size;
