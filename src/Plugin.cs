@@ -1,5 +1,7 @@
 using System;
+using System.IO;
 using HarmonyLib;
+using PuckMusicPlayer.Import;
 
 namespace PuckMusicPlayer
 {
@@ -13,7 +15,12 @@ namespace PuckMusicPlayer
 
         internal static readonly Logger Log = new Logger("PuckMusicPlayer");
 
+        /// <summary>Puck/MusicPlayer: the import folder, settings and playlists live here.</summary>
+        public static string ModDirectory => Path.GetFullPath("./MusicPlayer");
+
         private Harmony harmony;
+
+        private ImportService importService;
 
         public bool OnEnable()
         {
@@ -21,13 +28,31 @@ namespace PuckMusicPlayer
             {
                 harmony = new Harmony(Id);
                 harmony.PatchAll(typeof(Plugin).Assembly);
+                StartImporter();
                 Log.Info("Enabled");
                 return true;
             }
             catch (Exception e)
             {
                 Log.Exception("Failed to enable", e);
+                OnDisable();
                 return false;
+            }
+        }
+
+        /// <summary>The importer is optional: if it can't start, the player still works.</summary>
+        private void StartImporter()
+        {
+            try
+            {
+                importService = new ImportService(Log, ModDirectory, ImportService.ResolveMusicDirectory());
+                importService.Start();
+            }
+            catch (Exception e)
+            {
+                Log.Exception("Could not start the song importer", e);
+                importService?.Dispose();
+                importService = null;
             }
         }
 
@@ -35,6 +60,8 @@ namespace PuckMusicPlayer
         {
             try
             {
+                importService?.Dispose();
+                importService = null;
                 harmony?.UnpatchSelf();
                 harmony = null;
                 Log.Info("Disabled");
