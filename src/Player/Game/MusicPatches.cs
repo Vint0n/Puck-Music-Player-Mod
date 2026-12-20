@@ -1,4 +1,7 @@
+using System;
+using System.Collections.Generic;
 using HarmonyLib;
+using UnityEngine;
 
 namespace PuckMusicPlayer.Player.Game
 {
@@ -127,6 +130,41 @@ namespace PuckMusicPlayer.Player.Game
                 if (MusicController.InControl)
                 {
                     MusicController.Instance.AfterNetworkSpawn();
+                }
+            }
+        }
+
+        /// <summary>
+        /// The arena's speakers. Remembers them, and with "dry" audio on, plays through the game's own
+        /// (non-spatial) music source instead. Works with either music source.
+        /// </summary>
+        [HarmonyPatch(typeof(MusicPlayback), nameof(MusicPlayback.AttachSpeakers))]
+        private static class AttachSpeakers
+        {
+            private static void Prefix(ref IReadOnlyList<AudioSource> levelSpeakers)
+            {
+                MusicController controller = MusicController.Instance;
+                if (controller == null)
+                {
+                    return;
+                }
+                controller.ArenaSpeakers = levelSpeakers;
+                if (controller.Settings.DryAudio)
+                {
+                    levelSpeakers = Array.Empty<AudioSource>();
+                }
+            }
+        }
+
+        /// <summary>The game's own now-playing popup. The mini player replaces it.</summary>
+        [HarmonyPatch(typeof(UIMusicPlayer), "ShouldBeVisible", MethodType.Getter)]
+        private static class HideGameNowPlaying
+        {
+            private static void Postfix(ref bool __result)
+            {
+                if (MusicController.Instance != null)
+                {
+                    __result = false;
                 }
             }
         }

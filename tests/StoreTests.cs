@@ -113,6 +113,23 @@ public class StoreTests
     }
 
     [Fact]
+    public void MiniPlayerSettingsAreKeptInRange()
+    {
+        string path = Path.Combine(TempFolder(), "settings.json");
+        File.WriteAllText(path, "{ \"miniPlayer\": { \"mode\": \"AlwaysOn\", \"x\": 3, \"y\": -1, \"popUpSeconds\": 0 }, \"dryAudio\": true }");
+        PlayerSettings settings = PlayerSettings.Load(path, null);
+        Assert.Equal(MiniPlayerMode.AlwaysOn, settings.MiniPlayer.Mode);
+        Assert.Equal(1f, settings.MiniPlayer.X);
+        Assert.Equal(0f, settings.MiniPlayer.Y);
+        Assert.Equal(8f, settings.MiniPlayer.PopUpSeconds);
+        Assert.True(settings.DryAudio);
+
+        PlayerSettings defaults = PlayerSettings.Load(Path.Combine(TempFolder(), "none.json"), null);
+        Assert.Equal(MiniPlayerMode.PopUp, defaults.MiniPlayer.Mode);
+        Assert.False(defaults.DryAudio);
+    }
+
+    [Fact]
     public void Presets()
     {
         PlayContexts contexts = new PlayContexts();

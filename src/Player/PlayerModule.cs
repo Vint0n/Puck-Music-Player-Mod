@@ -26,6 +26,7 @@ namespace PuckMusicPlayer.Player
             {
                 controller = MusicController.Create(Folder);
                 PlayerPanel panel = PlayerPanel.Create(controller.gameObject, controller);
+                MiniPlayer.Create(controller.gameObject, controller, panel);
                 HotkeyListener.Create(controller.gameObject, controller, panel);
                 Plugin.Log.Info("Music player started. Settings are in " + Folder);
                 return true;
