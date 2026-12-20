@@ -17,13 +17,33 @@ namespace PuckMusicPlayer.Player.UI
     /// The in-game music player panel. It is a game UIView, so the game shows the mouse, blocks game input
     /// while it is open, and closes it on Escape, like its own windows. The element tree is built in code.
     /// </summary>
-    internal class PlayerPanel : UIView
+    internal partial class PlayerPanel : UIView
     {
         private enum Tab
         {
             Playlists,
             WhenToPlay,
             Hotkeys,
+            Import,
+        }
+
+        // ---------------------------------------------------------------- Importer hooks
+        // Implemented in PlayerPanel.Import.cs, which the importer owns. Partial methods, so the panel
+        // builds without that file (the Import tab is then empty and the folder button does nothing).
+
+        /// <summary>Fills the IMPORT tab.</summary>
+        partial void RenderImportTab(VisualElement container);
+
+        /// <summary>Adds the importer's rows (such as online lookup) to the SETTINGS tab.</summary>
+        partial void RenderImportSettings(VisualElement container);
+
+        /// <summary>Opens Puck/MusicPlayer/Import in the file browser.</summary>
+        partial void OpenImportFolder();
+
+        /// <summary>For the mini player and other buttons outside the panel.</summary>
+        public void OpenImportFolderFromButton()
+        {
+            OpenImportFolder();
         }
 
         private static readonly (PlayContext Context, string Name, string Description)[] ContextRows =
@@ -301,6 +321,9 @@ namespace PuckMusicPlayer.Player.UI
                 case Tab.Hotkeys:
                     RenderHotkeys();
                     break;
+                case Tab.Import:
+                    RenderImportTab(content);
+                    break;
             }
             content.Query<ScrollView>().ForEach(view =>
             {
@@ -347,6 +370,7 @@ namespace PuckMusicPlayer.Player.UI
             tabRow.Add(Ui.Button("PLAYLISTS", () => SetTab(Tab.Playlists), tab == Tab.Playlists));
             tabRow.Add(Ui.Button("WHEN TO PLAY", () => SetTab(Tab.WhenToPlay), tab == Tab.WhenToPlay));
             tabRow.Add(Ui.Button("HOTKEYS", () => SetTab(Tab.Hotkeys), tab == Tab.Hotkeys));
+            tabRow.Add(Ui.Button("IMPORT", () => SetTab(Tab.Import), tab == Tab.Import));
         }
 
         private void SetTab(Tab value)
