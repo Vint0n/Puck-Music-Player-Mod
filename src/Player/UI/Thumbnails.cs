@@ -142,7 +142,10 @@ namespace PuckMusicPlayer.Player.UI
                     return null;
                 }
                 target = RenderTexture.GetTemporary(Size, Size, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
-                Graphics.Blit(full, target);
+                // Crop the middle square first, so a wide or tall cover isn't squashed into the square thumbnail.
+                float side = Mathf.Min(full.width, full.height);
+                Vector2 scale = new Vector2(side / full.width, side / full.height);
+                Graphics.Blit(full, target, scale, new Vector2((1f - scale.x) / 2f, (1f - scale.y) / 2f));
                 RenderTexture.active = target;
                 Texture2D thumbnail = new Texture2D(Size, Size, TextureFormat.RGBA32, false);
                 thumbnail.ReadPixels(new Rect(0, 0, Size, Size), 0, 0);

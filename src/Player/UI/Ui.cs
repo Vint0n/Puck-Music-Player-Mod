@@ -204,6 +204,60 @@ namespace PuckMusicPlayer.Player.UI
             return (total / 60) + ":" + (total % 60).ToString("00");
         }
 
+        /// <summary>
+        /// Shows the element's <see cref="VisualElement.tooltip"/> in a small label while the mouse is over it.
+        /// UI Toolkit only draws tooltips in the Unity Editor, so in the game they need this. The text is read
+        /// when the mouse arrives, so it can change after this is called.
+        /// </summary>
+        public static void AttachHint(VisualElement element)
+        {
+            Label hint = null;
+            void Hide()
+            {
+                hint?.RemoveFromHierarchy();
+                hint = null;
+            }
+            element.RegisterCallback<PointerEnterEvent>(_ =>
+            {
+                Hide();
+                VisualElement root = element.panel?.visualTree;
+                if (root == null || string.IsNullOrEmpty(element.tooltip))
+                {
+                    return;
+                }
+                Label label = Label(element.tooltip, 12);
+                label.pickingMode = PickingMode.Ignore;
+                label.style.position = Position.Absolute;
+                label.style.maxWidth = 280;
+                label.style.whiteSpace = WhiteSpace.Normal;
+                label.style.backgroundColor = new Color(0.16f, 0.17f, 0.2f, 0.97f);
+                label.style.paddingLeft = 8;
+                label.style.paddingRight = 8;
+                label.style.paddingTop = 4;
+                label.style.paddingBottom = 4;
+                SetRadius(label.style, 6f);
+                label.style.visibility = Visibility.Hidden; // Until it has a size to place it by.
+                Rect anchor = element.worldBound;
+                label.RegisterCallback<GeometryChangedEvent>(e =>
+                {
+                    Rect area = root.worldBound;
+                    float width = e.newRect.width;
+                    float height = e.newRect.height;
+                    float left = Mathf.Clamp(anchor.center.x - width / 2f, area.xMin + 4f, Mathf.Max(area.xMin + 4f, area.xMax - width - 4f));
+                    // Below the element, or above it when there's no room below.
+                    float top = anchor.yMax + 6f + height <= area.yMax ? anchor.yMax + 6f : anchor.yMin - 6f - height;
+                    label.style.left = left - area.xMin;
+                    label.style.top = top - area.yMin;
+                    label.style.visibility = Visibility.Visible;
+                });
+                root.Add(label);
+                hint = label;
+            });
+            element.RegisterCallback<PointerLeaveEvent>(_ => Hide());
+            element.RegisterCallback<PointerDownEvent>(_ => Hide(), TrickleDown.TrickleDown);
+            element.RegisterCallback<DetachFromPanelEvent>(_ => Hide());
+        }
+
         /// <summary>Runs a click handler, logging instead of letting an exception escape into the UI.</summary>
         public static void Safe(Action action)
         {

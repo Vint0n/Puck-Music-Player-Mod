@@ -196,6 +196,9 @@ namespace PuckMusicPlayer.Player.UI
             window = Ui.Column();
             window.style.width = 980;
             window.style.height = 640;
+            // On small screens or with large UI scaling, shrink to fit instead of running off the screen.
+            window.style.maxWidth = Length.Percent(96);
+            window.style.maxHeight = Length.Percent(92);
             window.style.backgroundColor = Ui.WindowColor;
             window.style.overflow = Overflow.Hidden;
             Ui.SetRadius(window.style, 12f);
@@ -204,6 +207,7 @@ namespace PuckMusicPlayer.Player.UI
 
             // Header: title, whose music is playing, close.
             VisualElement header = Ui.Row();
+            header.style.flexShrink = 0;
             header.style.paddingLeft = 16;
             header.style.paddingRight = 10;
             header.style.paddingTop = 10;
@@ -406,7 +410,11 @@ namespace PuckMusicPlayer.Player.UI
             if (!string.IsNullOrEmpty(focusedName))
             {
                 TextField again = content.Q<TextField>(focusedName);
-                again?.schedule.Execute(() => again.Focus());
+                if (again != null)
+                {
+                    again.selectAllOnFocus = false;
+                    again.schedule.Execute(() => again.Focus());
+                }
             }
             RenderNowPlaying();
         }
