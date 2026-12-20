@@ -52,7 +52,9 @@ namespace PuckMusicPlayer.Player.UI
                     case MiniPlayerMode.AlwaysOn:
                         return true;
                     case MiniPlayerMode.PopUp:
-                        return isDragging || isPointerOver || (panel != null && panel.IsOpen)
+                        // The pointer only counts while the mouse is free; a locked cursor sends no leave event.
+                        bool hovered = isPointerOver && GlobalStateManager.UIState.IsMouseRequired;
+                        return isDragging || hovered || (panel != null && panel.IsOpen)
                             || (Time.realtimeSinceStartup < visibleUntil && SettingsManager.MusicVolume > 0f);
                     default:
                         return false;
@@ -89,6 +91,11 @@ namespace PuckMusicPlayer.Player.UI
             {
                 visibleUntil = Time.realtimeSinceStartup + controller.Settings.MiniPlayer.PopUpSeconds;
             }
+        }
+
+        protected override void HandleHidden()
+        {
+            isPointerOver = false;
         }
 
         // ---------------------------------------------------------------- Building
