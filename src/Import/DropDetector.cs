@@ -10,14 +10,19 @@ namespace PuckMusicPlayer.Import
     ///
     /// Each window of ~46 ms is reduced to two energies, the full signal and its bass
     /// (a 2-pole low-pass at 150 Hz). Every candidate time is then scored by
-    ///   log(1 + contrast) * loudness * sustain
-    /// where contrast is the energy of the next 16 s over the previous 8 s (capped),
-    /// loudness is the next 16 s relative to the song's loud level, and sustain is the
-    /// share of those 16 s that stays loud. Candidates are snapped to the onset within a
-    /// second of them: the first moment the energy is halfway up to the drop's level.
+    ///   log(1 + contrast) * loudness^2 * sustain
+    /// where contrast is the energy of the next 16 s over the previous 8 s, loudness is the
+    /// next 16 s relative to the song's loud level, and sustain is the share of those 16 s
+    /// that stays loud. Candidates are snapped to the onset within a second of them: the
+    /// first moment the energy is halfway up to the drop's level.
     ///
-    /// Many songs repeat their main drop at about the same size. When they do (scores within
-    /// 15% of the best), the first one wins, since that's the drop people know the song by.
+    /// Contrast is capped low (3x) and loudness is squared, so the biggest section wins
+    /// rather than whatever follows the quietest moment: a verse coming back after a
+    /// near-silent bridge has huge contrast but isn't the drop. The beat coming in during
+    /// the first 15 s is an intro, not the drop, so it counts for less.
+    ///
+    /// Many songs repeat their main drop at the same size. When they do (scores within 8%
+    /// of the best), the first one wins, since that's the drop people know the song by.
     /// </summary>
     public sealed class DropDetector
     {
@@ -27,11 +32,13 @@ namespace PuckMusicPlayer.Import
         private const double BeforeSeconds = 8;
         private const double TailSeconds = 4;
         private const double SmoothSeconds = 0.5;
-        private const double MaxContrast = 10;
+        private const double MaxContrast = 3;
         private const double LoudPercentile = 0.9;
         private const double LoudShare = 0.7;
         private const double MinCandidateGapSeconds = 10;
-        private const double TieShare = 0.85;
+        private const double TieShare = 0.92;
+        private const double IntroSeconds = 15;
+        private const double IntroWeight = 0.7;
         private const int TieCandidates = 8;
 
         private readonly int channels;
@@ -102,6 +109,7 @@ namespace PuckMusicPlayer.Import
             int after = (int)(AfterSeconds * fps);
             int before = (int)(BeforeSeconds * fps);
             int tail = (int)(TailSeconds * fps);
+            int intro = (int)(IntroSeconds * fps);
             if (n < before + tail + 1 || maxCount <= 0)
             {
                 return result;
@@ -126,7 +134,10 @@ namespace PuckMusicPlayer.Import
                 int length = end - i;
                 double afterMean = (prefix[end] - prefix[i]) / length;
                 double beforeMean = (prefix[i] - prefix[i - before]) / before;
-                double contrast = Math.Min(afterMean / (beforeMean + 1e-3), MaxContrast);
+                double rawContrast = afterMean / (beforeMean + 1e-3);
+                // Capped, plus a sliver of the raw value: past the cap every spot in the first
+                // seconds of a drop would tie, and the sliver makes the true start win.
+                double contrastTerm = Math.Log(1 + Math.Min(rawContrast, MaxContrast)) + 0.01 * Math.Log(1 + rawContrast);
 
                 int loudCount = 0;
                 for (int j = i; j < end; j++)
@@ -136,7 +147,9 @@ namespace PuckMusicPlayer.Import
                 // A window cut short by the end of the song counts the missing part as quiet.
                 double sustain = (double)loudCount / after;
 
-                double score = Math.Log(1 + contrast) * (afterMean / loud) * sustain;
+                double loudness = afterMean / loud;
+                double score = contrastTerm * loudness * loudness * sustain;
+                if (i < intro) score *= IntroWeight;
                 if (score > 0)
                 {
                     scored.Add(new KeyValuePair<double, int>(score, i));
@@ -168,8 +181,8 @@ namespace PuckMusicPlayer.Import
         }
 
         /// <summary>
-        /// The biggest drop in seconds, or null if there isn't one. Among drops within 15% of
-        /// the biggest, the earliest.
+        /// The biggest drop in seconds, or null if there isn't one. Among drops within 8% of
+        /// the biggest, the earliest that isn't part of the intro.
         /// </summary>
         public double? FindDrop()
         {
@@ -180,7 +193,10 @@ namespace PuckMusicPlayer.Import
             DropCandidate pick = candidates[0];
             foreach (var candidate in candidates)
             {
-                if (candidate.Score >= threshold && candidate.Seconds < pick.Seconds) pick = candidate;
+                if (candidate.Score >= threshold && candidate.Seconds < pick.Seconds && candidate.Seconds >= IntroSeconds)
+                {
+                    pick = candidate;
+                }
             }
             return pick.Seconds;
         }
