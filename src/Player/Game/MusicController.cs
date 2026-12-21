@@ -288,7 +288,11 @@ namespace PuckMusicPlayer.Player.Game
             if (songEnded)
             {
                 songEnded = false;
-                Advance(true);
+                // A Jam member waits for the host to say what's next, instead of starting a song of their own.
+                if (!JamFollowing)
+                {
+                    Advance(true);
+                }
             }
             CheckLoad();
             Reconcile();
@@ -575,6 +579,9 @@ namespace PuckMusicPlayer.Player.Game
         /// Server music selected, and goals don't jump to the drop, so everyone stays in step.
         /// </summary>
         public bool JamActive { get; set; }
+
+        /// <summary>True for a Jam member: their player follows the host's and doesn't move on at a song's end by itself.</summary>
+        public bool JamFollowing { get; set; }
 
         /// <summary>
         /// Set by a Jam member: gets the listener's play/pause/skip/seek/song picks first (action, seek position,

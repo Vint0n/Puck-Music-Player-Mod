@@ -145,6 +145,7 @@ namespace PuckMusicPlayer.Share.Game
                 SyncJamPlaylist();
             }
             controller.JamActive = true;
+            controller.JamFollowing = jam.Role == JamRole.Member;
             controller.Remote = OnLocalControl;
             controller.SetActivePlaylist(jamPlaylist);
             OpenPlaylistInPanel?.Invoke(jamPlaylist);
@@ -154,6 +155,7 @@ namespace PuckMusicPlayer.Share.Game
         {
             controller.Remote = null;
             controller.JamActive = false;
+            controller.JamFollowing = false;
             string playlist = jamPlaylist;
             jamPlaylist = null;
             jamLocalIds.Clear();
