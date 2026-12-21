@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using PuckMusicPlayer.Player.Audio;
 
 namespace PuckMusicPlayer.Import
 {
@@ -33,6 +34,15 @@ namespace PuckMusicPlayer.Import
 
         /// <summary>The Spotify (search) link written to song.json, or null.</summary>
         public string Link { get; set; }
+
+        /// <summary>Integrated loudness in LUFS, for volume normalisation, or null for silence.</summary>
+        public double? Lufs { get; set; }
+
+        /// <summary>Sample peak in dBFS, or null for silence.</summary>
+        public double? PeakDb { get; set; }
+
+        /// <summary>The song's audio file in the Music folder.</summary>
+        public string AudioPath { get; set; }
 
     }
 
@@ -91,7 +101,8 @@ namespace PuckMusicPlayer.Import
             string title = tags.Title ?? guessedTitle;
             string artist = tags.Artist ?? (tags.Title == null ? guessedArtist : null);
 
-            double? drop = DetectDrop(sourcePath);
+            AudioAnalysis analysis = Analyze(sourcePath);
+            double? drop = analysis.DropSeconds;
 
             byte[] cover = tags.CoverData;
             string coverExtension = tags.CoverExtension;
@@ -158,9 +169,12 @@ namespace PuckMusicPlayer.Import
                     Artist = artist,
                     Title = title,
                     DropSeconds = drop,
+                    Lufs = analysis.Lufs,
+                    PeakDb = analysis.PeakDb,
                     HasCover = cover != null,
                     CoverSource = coverSource,
                     Link = link,
+                    AudioPath = Path.Combine(destination, "song" + extension),
                 };
             }
             catch
@@ -173,6 +187,20 @@ namespace PuckMusicPlayer.Import
         /// <summary>Decodes the whole file and returns its biggest drop, or null if it has none.</summary>
         public double? DetectDrop(string audioPath)
         {
+            return Analyze(audioPath).DropSeconds;
+        }
+
+        /// <summary>What one decode of a song tells: its drop and its loudness.</summary>
+        public struct AudioAnalysis
+        {
+            public double? DropSeconds;
+            public double? Lufs;
+            public double? PeakDb;
+        }
+
+        /// <summary>Decodes the whole file once, finding the drop and measuring the loudness.</summary>
+        public AudioAnalysis Analyze(string audioPath)
+        {
             using (IAudioDecoder decoder = openDecoder(audioPath))
             {
                 if (decoder == null || decoder.SampleRate <= 0 || decoder.Channels <= 0)
@@ -180,13 +208,15 @@ namespace PuckMusicPlayer.Import
                     throw new InvalidDataException("Could not decode " + Path.GetFileName(audioPath));
                 }
                 var detector = new DropDetector(decoder.SampleRate, decoder.Channels);
+                var meter = new LoudnessMeter(decoder.SampleRate, decoder.Channels);
                 var buffer = new float[decoder.SampleRate * decoder.Channels];
                 int read;
                 while ((read = decoder.Read(buffer, 0, buffer.Length)) > 0)
                 {
                     detector.Add(buffer, 0, read);
+                    meter.Add(buffer, 0, read);
                 }
-                return detector.FindDrop();
+                return new AudioAnalysis { DropSeconds = detector.FindDrop(), Lufs = meter.IntegratedLufs, PeakDb = meter.PeakDb };
             }
         }
 

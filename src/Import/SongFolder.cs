@@ -86,11 +86,13 @@ namespace PuckMusicPlayer.Import
             @"(\s+|\s*[-|]\s*)((official\s+)?(music\s+)?video|official\s+audio|lyrics?(\s+video)?|lyric\s+video|visuali[sz]er|audio|hd|hq|4k)$",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
+        private static readonly Regex LongDash = new Regex(@"\s*[\u2012\u2013\u2014\u2015\u2212]\s*", RegexOptions.CultureInvariant);
+
         /// <summary>
         /// Tidies names of files downloaded from video sites, so "Kesha - Die Young Lyrics_320k"
         /// becomes "Kesha - Die Young": drops a bitrate suffix ("_320k", "128kbps"),
         /// "(Official Video)" style brackets, and trailing "Lyrics", "Lyric Video", "Official Audio"...
-        /// Underscores between words become spaces.
+        /// Underscores between words become spaces, and an en or em dash between artist and title a hyphen.
         /// </summary>
         public static string CleanDownloadName(string name)
         {
@@ -99,6 +101,8 @@ namespace PuckMusicPlayer.Import
             cleaned = BitrateSuffix.Replace(cleaned, string.Empty);
             cleaned = VideoNoise.Replace(cleaned, string.Empty);
             cleaned = cleaned.Replace('_', ' ').Trim();
+            // "Artist – Title" with an en or em dash (or a minus sign) is still "Artist - Title".
+            cleaned = LongDash.Replace(cleaned, " - ");
             // Several trailing words can stack up: "Lyrics Official Video".
             for (int i = 0; i < 3; i++)
             {

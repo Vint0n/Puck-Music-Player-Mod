@@ -19,3 +19,12 @@ All notable changes to Puck Music Player. Versions follow `MAJOR.MINOR.PATCH`
   covers and Spotify links for songs already in the Music folder.
 - Imports look up a missing cover online (iTunes, then Deezer) and add a Spotify search link.
   Can be turned off; the setting lives in `Puck/MusicPlayer/importer.json`.
+- Remove songs from your files with the trash icon on a song row. Removed songs can be restored
+  from the Add songs page for 7 days.
+
+- Volume controls like Spotify's: volume normalisation with Quiet/Normal/Loud levels, and a
+  six-band equalizer with presets you can save.
+
+### Changed
+- Drop detection picks the biggest drop instead of the first loud moment: the intro's beat and a
+  verse after a quiet bridge no longer win.

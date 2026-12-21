@@ -99,26 +99,39 @@ Like a visualizer's beat detection, but on a loudness envelope instead of a full
 
 1. Decode the whole song and cut it into ~46 ms windows. Each window gets two energies: the full
    signal and the bass (2-pole low-pass at 150 Hz). Both are normalised and averaged.
-2. Score every moment *t* by `log(1 + contrast) * loudness * sustain`:
-   - contrast: energy of the next 16 s over the previous 8 s, capped at 10;
+2. Score every moment *t* by `log(1 + contrast) * loudness² * sustain`:
+   - contrast: energy of the next 16 s over the previous 8 s, capped at 3 (plus a sliver of the
+     uncapped value, so the true start of a drop beats the seconds right after it);
    - loudness: the next 16 s relative to the song's loud level (90th percentile);
    - sustain: the share of those 16 s that stays above 70% of the loud level.
 3. Each candidate is snapped to its onset within a second: the first moment the energy is halfway
    up to the drop's level, so the drop lands on the first hit rather than the loudest kick after it.
-4. Many songs repeat their main drop at about the same size. If several candidates score within 15%
-   of the best, the earliest wins, since that's the drop people know the song by.
+4. The beat coming in during the first 15 s is an intro, not the drop: it scores 30% less.
+5. Many songs repeat their main drop at the same size. If several candidates score within 8% of the
+   best, the earliest one past the intro wins, since that's the drop people know the song by.
 
-So a drop is a big, long, bass-heavy section that starts right after a quieter build-up. A short burst,
-or a section that only steps up a little from what came before, scores lower. Results against
-hand-set drops:
+So a drop is the biggest, longest, bass-heavy section that starts after something quieter. The low
+contrast cap and the squared loudness matter: with a cap of 10, a verse returning after a near-silent
+bridge won on contrast alone (bad guy picked 1:28), and with a 15% tie rule the intro's beat won
+over a bigger later drop (Pump It picked 0:07). Results against hand-set drops:
 
 | Song | Hand-set | Found |
 | --- | --- | --- |
 | beke - 001deeper (4:06) | 1:02 | 1:02.2 |
 | test song (6:42, two near-equal drops) | ~2:31 | 2:31.8 |
+| Black Eyed Peas - Pump It | 3:07 (or 2:30) | 3:06.3 |
+| Billie Eilish - bad guy | 2:00 (or 2:31) | 2:00.9 |
 
 A 4-minute song takes about 2 seconds, on the import thread. Songs with no clear drop get no `drop`
 field (Puck then never uses them for goals).
+
+#### Removing songs (`SongRemover`)
+The trash button on a song row moves the song's folder from `Music/` to `MusicPlayer/Removed/`
+(with a `removed.txt` noting its id and when), and Puck's watcher drops it from the library. The
+Add songs page lists removed songs with Restore and Delete buttons; anything older than 7 days is deleted
+when the game starts. The game keeps the playing song's audio file open and Windows won't move an
+open file, so removing the playing song is queued (`Removed/pending.txt`) and retried every second
+by the import thread until the file is free.
 
 #### Editing drops later
 Puck only reloads a song when one of its file paths changes, so `SongFolder.SetDrop` writes the new
@@ -180,6 +193,19 @@ artist and title with case, accents and punctuation ignored (`SongKey`, `Library
   Offers expire after 3 minutes and a stalled transfer fails after 45 s. Steam sessions are accepted only from
   friends and players in the same server (settings: off, or friends only). Steam's default 256 KB/s send cap is
   raised to 4 MB/s, which is safe because Puck doesn't use these sockets.
+### 6. Volume controls (`src/Player/Audio/`)
+`SoundSystem` puts a `MusicEffects` filter (OnAudioFilterRead) on every AudioSource in Puck's
+`MusicOutput`, through a postfix on `MusicOutput.RebuildSourceLists`, so the arena speakers and dry
+mode both get it. Each frame the main thread publishes one immutable `SoundSnapshot` (an
+`EqualizerCurve` and a linear gain) that the filters read on the audio thread; each source keeps
+its own filter memory and ramps gain changes over ~45 ms.
+
+- Loudness is BS.1770 integrated loudness with gating (`LoudnessMeter`), checked against EBU 3341
+  and ffmpeg's ebur128 (Pump It: -8.19 here vs -8.2 LUFS). The importer measures it in the same
+  decode as the drop; other songs are measured on a lowest-priority thread, the playing song first.
+- Gain = target - loudness, capped at 1 dB below the song's peak for Quiet and Normal. Loud
+  ignores the peak and relies on the soft limiter (identity below 0.89, tanh above).
+- The equalizer is six RBJ peaking filters (Q 0.9). The graph draws the real response.
 
 ## Caveats
 - **Hosting:** if a player hosts a server, their imported songs are in their `Puck/Music`, so the

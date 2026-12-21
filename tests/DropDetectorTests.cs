@@ -98,13 +98,61 @@ namespace PuckMusicPlayer.Tests
                 new Section { Seconds = 40, Bass = 0.0, Noise = 0.06 },  // long build-up
                 new Section { Seconds = 40, Bass = 0.55, Noise = 0.15 }, // first drop at 40 s
                 new Section { Seconds = 25, Bass = 0.0, Noise = 0.04 },  // shorter, quieter break
-                new Section { Seconds = 40, Bass = 0.6, Noise = 0.15 },  // repeat drop at 105 s, a bit bigger
+                new Section { Seconds = 40, Bass = 0.56, Noise = 0.15 }, // repeat drop at 105 s, a bit bigger
                 new Section { Seconds = 10, Bass = 0.0, Noise = 0.03 });
 
             var detector = new DropDetector(Rate, 1);
             detector.Add(song, 0, song.Length);
 
             Assert.InRange(detector.FindDrop().Value, 39.7, 40.3);
+        }
+
+        [Fact]
+        public void PicksAClearlyBiggerLaterDrop()
+        {
+            float[] song = Render(1,
+                new Section { Seconds = 40, Bass = 0.0, Noise = 0.06 },
+                new Section { Seconds = 40, Bass = 0.5, Noise = 0.13 },  // first chorus at 40 s
+                new Section { Seconds = 25, Bass = 0.0, Noise = 0.04 },
+                new Section { Seconds = 40, Bass = 0.6, Noise = 0.15 },  // the big drop at 105 s
+                new Section { Seconds = 10, Bass = 0.0, Noise = 0.03 });
+
+            var detector = new DropDetector(Rate, 1);
+            detector.Add(song, 0, song.Length);
+
+            Assert.InRange(detector.FindDrop().Value, 104.7, 105.3);
+        }
+
+        [Fact]
+        public void TheBeatComingInDuringTheIntroIsNotTheDrop()
+        {
+            float[] song = Render(1,
+                new Section { Seconds = 10, Bass = 0.0, Noise = 0.03 },  // a short intro
+                new Section { Seconds = 50, Bass = 0.55, Noise = 0.15 }, // the beat comes in at 10 s
+                new Section { Seconds = 12, Bass = 0.0, Noise = 0.05 },  // break
+                new Section { Seconds = 40, Bass = 0.55, Noise = 0.15 }, // the drop at 72 s, same size
+                new Section { Seconds = 10, Bass = 0.0, Noise = 0.03 });
+
+            var detector = new DropDetector(Rate, 1);
+            detector.Add(song, 0, song.Length);
+
+            Assert.InRange(detector.FindDrop().Value, 71.7, 72.3);
+        }
+
+        [Fact]
+        public void ALoudChorusBeatsAQuietVerseAfterSilence()
+        {
+            float[] song = Render(1,
+                new Section { Seconds = 20, Bass = 0.2, Noise = 0.05 },
+                new Section { Seconds = 15, Bass = 0.0, Noise = 0.005 }, // near-silent bridge
+                new Section { Seconds = 25, Bass = 0.4, Noise = 0.1 },  // verse back at 35 s: huge contrast
+                new Section { Seconds = 40, Bass = 0.6, Noise = 0.15 },  // chorus at 60 s: the biggest part
+                new Section { Seconds = 10, Bass = 0.0, Noise = 0.03 });
+
+            var detector = new DropDetector(Rate, 1);
+            detector.Add(song, 0, song.Length);
+
+            Assert.InRange(detector.FindDrop().Value, 59.7, 60.3);
         }
 
         [Fact]

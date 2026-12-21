@@ -26,8 +26,25 @@ while the game is running. A few seconds later each one is in `Puck/Music/` as a
 - the **drop** (where goal music starts) is found automatically: the biggest build-up-and-drop in the song.
 
 The online lookups send the song's artist and title to those services. Turn them off in the
-IMPORT tab ("Find missing covers and Spotify links online") if you'd rather not. The same tab can
+Add songs page or in Settings ("Find missing covers and Spotify links online") if you'd rather not. The Add songs page can
 also fill in covers and links for songs you already have, and lists recent imports.
+
+To remove a song, click the trash icon on its row, then click again to confirm. Its files move
+to `Puck/MusicPlayer/Removed/`, and you can restore it from the Add songs page for a week before
+they're deleted. Removing the song that's playing takes effect when it stops.
+
+## Volume controls
+Settings > Sound has Spotify-style volume controls:
+
+- **Volume normalisation** plays every song at about the same loudness. Each song's loudness
+  (LUFS, like Spotify) is measured when it's imported, or in the background for songs you
+  already have, and remembered in `Puck/MusicPlayer/loudness.json`.
+- **Volume level**: Quiet (-23 LUFS), Normal (-14) or Loud (-11). Quiet and Normal never push a song
+  into distortion; Loud may, and a soft limiter keeps it from clipping.
+- **Equalizer**: six bands from 60 Hz to 15 kHz, ±12 dB. Drag the dots, pick a preset, save
+  your own, or reset. Settings live in `Puck/MusicPlayer/sound.json`.
+
+These apply to the music only, in the arena speakers and dry alike.
 
 Files that can't be imported end up in `Import/Failed/` with a note saying why. `Puck/Logs/Puck.log`
 lists every import.

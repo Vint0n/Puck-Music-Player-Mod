@@ -16,10 +16,13 @@
     <Compile Include="..\src\Import\SongFolder.cs" Link="Import\SongFolder.cs" />
     <Compile Include="..\src\Import\SongImporter.cs" Link="Import\SongImporter.cs" />
     <Compile Include="..\src\Import\SongInfoLookup.cs" Link="Import\SongInfoLookup.cs" />
+    <Compile Include="..\src\Import\SongRemover.cs" Link="Import\SongRemover.cs" />
     <!-- The player's game-independent code: queue, playlists and settings. -->
     <Compile Include="..\src\Player\Core\*.cs" Link="Player\Core\%(Filename)%(Extension)" />
     <!-- Sharing: codes, packs and the peer-to-peer protocol. -->
     <Compile Include="..\src\Share\*.cs" Link="Share\%(Filename)%(Extension)" />
+    <!-- The sound processing, without its Unity glue. -->
+    <Compile Include="..\src\Player\Audio\Equalizer.cs;..\src\Player\Audio\LoudnessMeter.cs;..\src\Player\Audio\LoudnessCache.cs;..\src\Player\Audio\SoundSettings.cs;..\src\Player\Audio\SoundProcessor.cs" Link="Player\Audio\%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>
