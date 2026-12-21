@@ -42,6 +42,9 @@ namespace PuckMusicPlayer.Player.UI
         /// <summary>Adds buttons to a playlist page's header, such as sharing. <paramref name="playlist"/> is null for All songs.</summary>
         partial void RenderPlaylistHeaderExtras(VisualElement header, Playlist playlist);
 
+        /// <summary>Adds sound options (such as an equalizer) to Settings, under the Music volume slider.</summary>
+        partial void RenderVolumeSettings(VisualElement container);
+
         /// <summary>Adds entries under the sidebar's playlists, such as importing a shared playlist.</summary>
         partial void RenderSidebarExtras(VisualElement sidebar);
 
@@ -78,6 +81,11 @@ namespace PuckMusicPlayer.Player.UI
         private Label positionLabel;
         private Label lengthLabel;
         private VisualElement barRight;
+        private VisualElement linkSlot;
+        private VolumeControl barVolume;
+
+        /// <summary>The volume slider on the Settings page, while it is shown.</summary>
+        private VolumeControl settingsVolume;
 
         public bool IsOpen => isOpen;
 
@@ -311,6 +319,11 @@ namespace PuckMusicPlayer.Player.UI
             barRight.style.width = 280;
             barRight.style.flexShrink = 0;
             barRight.style.justifyContent = Justify.FlexEnd;
+            linkSlot = Ui.Row();
+            linkSlot.style.marginRight = 8;
+            barRight.Add(linkSlot);
+            barVolume = new VolumeControl(100f);
+            barRight.Add(barVolume);
             bar.Add(barRight);
             return bar;
         }
@@ -373,6 +386,7 @@ namespace PuckMusicPlayer.Player.UI
             }
             RenderSource();
             RenderTransport();
+            waitingCovers.Clear();
             RenderSidebar();
 
             // Rebuilding the page would reset its scroll and any text box's focus, so carry them over.
@@ -380,7 +394,7 @@ namespace PuckMusicPlayer.Player.UI
             content.Query<ScrollView>().ForEach(view => scroll[view.name] = view.scrollOffset);
             string focusedName = FocusedField()?.name;
             content.Clear();
-            waitingCovers.Clear();
+            settingsVolume = null;
             RenderNotices(content);
             switch (page)
             {
@@ -450,11 +464,11 @@ namespace PuckMusicPlayer.Player.UI
                 transportRow.Add(button);
             }
 
-            barRight.Clear();
+            linkSlot.Clear();
             string link = controller.NowPlaying?.Link;
             if (!string.IsNullOrEmpty(link))
             {
-                barRight.Add(Icons.Button(IconKind.Link, () => EventManager.Trigger(new ExternalLinkOpenRequested(link)), LinkTooltip(link), 32));
+                linkSlot.Add(Icons.Button(IconKind.Link, () => EventManager.Trigger(new ExternalLinkOpenRequested(link)), LinkTooltip(link), 32));
             }
         }
 
@@ -504,6 +518,9 @@ namespace PuckMusicPlayer.Player.UI
             PollRebind();
             PollDropDetection();
             FillWaitingCovers();
+            PollCoverPicker();
+            barVolume.Refresh();
+            settingsVolume?.Refresh();
             if (controller.IsPlaying != shownPlaying || controller.NowPlaying != shownSong)
             {
                 // Swap the play and pause icons, and the link and highlighted row for a new song.
