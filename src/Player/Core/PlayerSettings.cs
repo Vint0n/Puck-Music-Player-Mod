@@ -132,15 +132,20 @@ namespace PuckMusicPlayer.Player.Core
         /// <summary>Vertical position, from 0 (top of the screen) to 1 (bottom).</summary>
         public float Y { get; set; } = DefaultY;
 
-        public float PopUpSeconds { get; set; } = 8f;
+        public const float DefaultPopUpSeconds = 5f;
+
+        /// <summary>The old default, from before it was shortened: settings saved with it move to the new one.</summary>
+        private const float OldDefaultPopUpSeconds = 8f;
+
+        public float PopUpSeconds { get; set; } = DefaultPopUpSeconds;
 
         public void Normalize()
         {
             X = Clamp01(X, DefaultX);
             Y = Clamp01(Y, DefaultY);
-            if (float.IsNaN(PopUpSeconds) || PopUpSeconds < 1f || PopUpSeconds > 120f)
+            if (float.IsNaN(PopUpSeconds) || PopUpSeconds < 1f || PopUpSeconds > 120f || PopUpSeconds == OldDefaultPopUpSeconds)
             {
-                PopUpSeconds = 8f;
+                PopUpSeconds = DefaultPopUpSeconds;
             }
         }
 
