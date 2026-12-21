@@ -50,6 +50,9 @@ namespace PuckMusicPlayer.Share
 
         public bool Incoming { get; }
 
+        /// <summary>Songs for a Jam's queue: accepted without asking, and not made into a playlist.</summary>
+        public bool IsJam { get; internal set; }
+
         public TransferState State { get; internal set; } = TransferState.Offered;
 
         /// <summary>Why it failed, for the listener.</summary>
@@ -193,6 +196,9 @@ namespace PuckMusicPlayer.Share
         /// <summary>Raised when an incoming transfer is done: make the playlist from <see cref="Transfer.LocalIds"/>.</summary>
         public event Action<Transfer> Received;
 
+        /// <summary>Asked about a Jam transfer; return true to accept it without asking the listener.</summary>
+        public Func<Transfer, bool> AutoAccept { get; set; }
+
         public IReadOnlyList<Transfer> Transfers => transfers;
 
         /// <summary>Players known to have the mod, by Steam id.</summary>
@@ -209,7 +215,7 @@ namespace PuckMusicPlayer.Share
         /// Offers <paramref name="playlist"/> to <paramref name="peer"/>. <paramref name="folders"/> are the songs'
         /// folders in Puck/Music, in the same order; each song's Size must be set for files to be sent.
         /// </summary>
-        public Transfer Offer(ulong peer, SharedPlaylist playlist, List<string> folders, string coverImage = null)
+        public Transfer Offer(ulong peer, SharedPlaylist playlist, List<string> folders, string coverImage = null, bool jam = false)
         {
             playlist.CoverImageSize = 0;
             if (coverImage != null && File.Exists(coverImage) && new FileInfo(coverImage).Length <= PlaylistCoverRules.MaxBytes)
@@ -225,10 +231,10 @@ namespace PuckMusicPlayer.Share
                 throw new ArgumentException("A playlist can have at most " + MaxOfferSongs + " songs to send.");
             }
             string name = peers.TryGetValue(peer, out Peer known) ? known.Name : null;
-            Transfer transfer = new Transfer(nextId++, peer, name, playlist, incoming: false, clock()) { Folders = folders, CoverPath = coverImage };
+            Transfer transfer = new Transfer(nextId++, peer, name, playlist, incoming: false, clock()) { Folders = folders, CoverPath = coverImage, IsJam = jam };
             transfers.Add(transfer);
             string json = JsonConvert.SerializeObject(playlist);
-            transfer.Outbox.Enqueue(Message(MessageType.Offer, w => { w.Write(transfer.Id); w.Write(json); }));
+            transfer.Outbox.Enqueue(Message(MessageType.Offer, w => { w.Write(transfer.Id); w.Write(json); w.Write(jam); }));
             Pump();
             Changed?.Invoke(transfer);
             return transfer;
@@ -388,8 +394,23 @@ namespace PuckMusicPlayer.Share
                         {
                             peers[peer] = known = new Peer { Id = peer, Name = "A player", LastSeen = clock() };
                         }
-                        Transfer transfer = new Transfer(id, peer, known.Name, playlist, incoming: true, clock());
+                        Transfer transfer = new Transfer(id, peer, known.Name, playlist, incoming: true, clock())
+                        {
+                            IsJam = r.BaseStream.Position < r.BaseStream.Length && r.ReadBoolean(),
+                        };
                         transfers.Add(transfer);
+                        if (transfer.IsJam && (AutoAccept?.Invoke(transfer) ?? false))
+                        {
+                            // Songs for a Jam the listener is in: take the ones they don't have, no questions.
+                            LibraryMatcher matcher = library();
+                            Accept(transfer, Enumerable.Range(0, playlist.Songs.Count).Where(i => matcher.Find(playlist.Songs[i]) == null).ToList());
+                            return;
+                        }
+                        if (transfer.IsJam)
+                        {
+                            Decline(transfer);
+                            return;
+                        }
                         Offered?.Invoke(transfer);
                         Changed?.Invoke(transfer);
                         return;

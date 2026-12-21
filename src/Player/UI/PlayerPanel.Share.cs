@@ -92,6 +92,28 @@ namespace PuckMusicPlayer.Player.UI
                 return;
             }
             sidebar.Add(NavItem(IconKind.Download, "Paste share code", "Add a friend's playlist", false, false, share.PasteShareCode));
+            JamSession jam = share.Jam;
+            if (jam != null)
+            {
+                string detail = !jam.InJam
+                    ? "Listen together"
+                    : jam.Role == JamRole.Host
+                        ? "Hosting · " + (jam.Members.Count == 1 ? "just you" : jam.Members.Count + " people")
+                        : "With " + jam.HostName;
+                sidebar.Add(NavItem(IconKind.Share, "Jam", detail, jamCardOpen && !jam.InJam, jam.InJam, () =>
+                {
+                    if (jam.InJam)
+                    {
+                        OpenPlaylist(share.JamPlaylistName);
+                    }
+                    else
+                    {
+                        jamCardOpen = !jamCardOpen;
+                        ShowPage(Page.Playlist);
+                        MarkDirty();
+                    }
+                }));
+            }
         }
 
         partial void RenderSettingsExtras(VisualElement container)
@@ -158,6 +180,8 @@ namespace PuckMusicPlayer.Player.UI
                     offerMissing.Remove(old);
                 }
             }
+
+            RenderJamNotices(container);
 
             if (page == Page.Playlist)
             {
@@ -353,6 +377,129 @@ namespace PuckMusicPlayer.Player.UI
                 }
             }
             container.Add(card);
+        }
+
+        // ---------------------------------------------------------------- Jam
+
+        private bool jamCardOpen;
+
+        private void RenderJamNotices(VisualElement container)
+        {
+            JamSession jam = share.Jam;
+            if (jam == null)
+            {
+                return;
+            }
+            foreach (JamInvite invite in new List<JamInvite>(jam.Invites))
+            {
+                VisualElement row = NoticeRow();
+                VisualElement text = Ui.Column();
+                text.style.flexGrow = 1;
+                text.style.flexShrink = 1;
+                text.Add(Wrapped(invite.HostName + " invited you to a Jam", 13, bold: true));
+                text.Add(Wrapped("Listen to one queue together, in sync. Anyone can add songs and skip.", 12, muted: true));
+                VisualElement answer = Ui.Row();
+                answer.style.marginTop = 6;
+                answer.Add(Ui.Button("JOIN", () => share.JoinJam(invite), true, 12));
+                answer.Add(Ui.Button("NO THANKS", () => share.DeclineJam(invite), false, 12));
+                text.Add(answer);
+                row.Add(text);
+                container.Add(row);
+            }
+
+            string viewing = viewedPlaylist ?? controller.Settings.ActivePlaylist;
+            if (jam.InJam)
+            {
+                jamCardOpen = false;
+                if (page == Page.Playlist && string.Equals(viewing, share.JamPlaylistName, StringComparison.OrdinalIgnoreCase))
+                {
+                    container.Add(JamCard(jam));
+                }
+                return;
+            }
+            if (!jamCardOpen || page != Page.Playlist)
+            {
+                return;
+            }
+            VisualElement card = NoticeRow();
+            card.style.flexDirection = FlexDirection.Column;
+            card.style.alignItems = Align.Stretch;
+            VisualElement title = Ui.Row();
+            Label heading = Ui.Label("Jam", 14, bold: true);
+            heading.style.flexGrow = 1;
+            title.Add(heading);
+            title.Add(Icons.Button(IconKind.Close, () => { jamCardOpen = false; MarkDirty(); }, "Close", 26));
+            card.Add(title);
+            card.Add(Wrapped("Listen to one queue with other players who have the mod, at the same moment. Everyone can add songs from "
+                + "their own library; anyone missing a song gets it from whoever added it. While the Jam runs, music plays everywhere "
+                + "(your \"When to play\" setting is set aside) and goals don't jump to the drop.", 12, muted: true));
+            VisualElement buttons = Ui.Row();
+            buttons.style.marginTop = 8;
+            Button start = Ui.Button("START A JAM", share.StartJam, true, 12);
+            start.SetEnabled(share.CanSendDirect);
+            buttons.Add(start);
+            card.Add(buttons);
+            if (!share.CanSendDirect)
+            {
+                card.Add(Wrapped("A Jam needs Steam, which isn't running.", 12, muted: true));
+            }
+            container.Add(card);
+        }
+
+        private VisualElement JamCard(JamSession jam)
+        {
+            VisualElement card = NoticeRow();
+            card.style.flexDirection = FlexDirection.Column;
+            card.style.alignItems = Align.Stretch;
+            bool hosting = jam.Role == JamRole.Host;
+
+            VisualElement title = Ui.Row();
+            Label heading = Ui.Label(hosting ? "Your Jam" : jam.HostName + "'s Jam", 14, bold: true);
+            heading.style.flexGrow = 1;
+            heading.style.flexShrink = 1;
+            title.Add(heading);
+            Button leave = Ui.Button(hosting ? "END JAM" : "LEAVE", share.LeaveJam, false, 12);
+            title.Add(leave);
+            card.Add(title);
+
+            List<string> names = new List<string>();
+            foreach (JamMember member in jam.Members)
+            {
+                names.Add(member.Id == jam.Host ? member.Name + " (host)" : member.Name);
+            }
+            card.Add(Wrapped("Listening: " + string.Join(", ", names), 12));
+            string how = "Add songs to this playlist (the + on any song) to queue them for everyone. Removing one here removes it for everyone.";
+            if (!hosting)
+            {
+                how += " Play, pause, skip and seek control the music for everyone too.";
+            }
+            card.Add(Wrapped(how, 12, muted: true));
+            int missing = share.JamSongsMissing;
+            if (missing > 0)
+            {
+                card.Add(Wrapped("Getting " + ShareService.Plural(missing, "song") + " from the others...", 12, muted: true));
+            }
+
+            if (hosting)
+            {
+                List<ShareTarget> targets = share.Targets().FindAll(t => !jam.IsMember(t.SteamId));
+                if (targets.Count == 0)
+                {
+                    card.Add(Wrapped("To invite people, they need the mod on and to be in your server or on your Steam friends list, playing Puck.", 12, muted: true));
+                }
+                foreach (ShareTarget target in targets)
+                {
+                    VisualElement row = Ui.Row();
+                    row.style.marginTop = 4;
+                    Label who = Ui.Label(target.Name, 13);
+                    who.style.flexGrow = 1;
+                    who.style.flexShrink = 1;
+                    row.Add(who);
+                    row.Add(Ui.Button("INVITE", () => share.InviteToJam(target), false, 12));
+                    card.Add(row);
+                }
+            }
+            return card;
         }
 
         private static bool IsWebLink(string link)

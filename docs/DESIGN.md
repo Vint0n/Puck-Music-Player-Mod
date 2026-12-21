@@ -193,6 +193,23 @@ artist and title with case, accents and punctuation ignored (`SongKey`, `Library
   Offers expire after 3 minutes and a stalled transfer fails after 45 s. Steam sessions are accepted only from
   friends and players in the same server (settings: off, or friends only). Steam's default 256 KB/s send cap is
   raised to 4 MB/s, which is safe because Puck doesn't use these sockets.
+#### Jam (`JamSession`, `ShareService.Jam.cs`)
+Players with the mod listen to one queue in sync. It rides on the same Steam messages (type bytes 100 and up).
+- The **host** is the authority. Members send `Join`, `Add`, `Remove`, `Control` (play/pause, next, previous, seek,
+  play entry) and a `Keepalive` every 5 s. The host applies them and broadcasts a `Snapshot` (members and queue) on
+  every change and `Playback` (entry, position, playing) on every song or play change and every 2 s.
+  Silent members are dropped after 30 s; members give up on a silent host after 15 s.
+- The queue is a temporary **Jam** playlist, made the active one, so the panel, mini player and hotkeys work on it.
+  Panel edits to it become `Add`/`Remove`; the playlist is then put back to match the queue. It's deleted when the
+  Jam ends, or at the next start after a crash (`share-settings.json` remembers its name).
+- Each queue entry records who added it. A member without the song sends `Fetch` to that player, who offers it with
+  the share protocol's Jam flag; Jam offers from members are accepted without asking and make no playlist.
+- Members follow the host: `MusicController.PlayAt` starts the song at the host's position plus half the Steam ping
+  and the time since the message arrived. After that they're only re-seeked when more than 1 s off, with 3 s to
+  settle after each seek. Their buttons go to the host through `MusicController.Remote`.
+- `MusicController.JamActive` makes music play in every context, even with Server music selected, and skips the goal
+  drop jump, which would pull one player out of step.
+
 ### 6. Volume controls (`src/Player/Audio/`)
 `SoundSystem` puts a `MusicEffects` filter (OnAudioFilterRead) on every AudioSource in Puck's
 `MusicOutput`, through a postfix on `MusicOutput.RebuildSourceLists`, so the arena speakers and dry

@@ -113,6 +113,24 @@ namespace PuckMusicPlayer.Share.Game
             }
         }
 
+        /// <summary>One-way delay to a peer in seconds (half the round trip), or 0.05 if Steam doesn't know yet.</summary>
+        public double OneWaySeconds(ulong peer)
+        {
+            try
+            {
+                SteamNetworkingIdentity identity = Identity(peer);
+                ESteamNetworkingConnectionState state = SteamNetworkingMessages.GetSessionConnectionInfo(ref identity, out _, out SteamNetConnectionRealTimeStatus_t status);
+                if (state == ESteamNetworkingConnectionState.k_ESteamNetworkingConnectionState_Connected && status.m_nPing > 0)
+                {
+                    return status.m_nPing / 2000.0;
+                }
+            }
+            catch (Exception)
+            {
+            }
+            return 0.05;
+        }
+
         public void Close(ulong peer)
         {
             SteamNetworkingIdentity identity = Identity(peer);

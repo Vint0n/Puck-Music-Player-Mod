@@ -21,6 +21,10 @@ namespace PuckMusicPlayer.Share.Game
 
         [JsonProperty("friendsOnly")]
         public bool FriendsOnly { get; set; }
+
+        /// <summary>The Jam playlist while a Jam runs, so a crash doesn't leave it behind.</summary>
+        [JsonProperty("jamPlaylist", NullValueHandling = NullValueHandling.Ignore)]
+        public string JamPlaylist { get; set; }
     }
 
     /// <summary>Another player the listener can send to: they have the mod and are in the server or a Steam friend in Puck.</summary>
@@ -37,7 +41,7 @@ namespace PuckMusicPlayer.Share.Game
     /// when dropped in the Import folder), and sending straight to other players over Steam.
     /// Lives on the music player's GameObject, so it goes away with it.
     /// </summary>
-    internal sealed class ShareService : MonoBehaviour
+    internal sealed partial class ShareService : MonoBehaviour
     {
         private const float DiscoverySeconds = 10f;
         private const double HelloAgainSeconds = 60;
@@ -133,6 +137,15 @@ namespace PuckMusicPlayer.Share.Game
         private void OnDestroy()
         {
             stopping = true;
+            try
+            {
+                // Tell the others; the Jam playlist is cleaned up at the next start (the player has saved already).
+                jam?.Leave();
+            }
+            catch (Exception e)
+            {
+                Plugin.Log.Exception("Could not leave the Jam cleanly", e);
+            }
             protocol?.Shutdown();
             transport?.Dispose();
             transport = null;
@@ -175,6 +188,7 @@ namespace PuckMusicPlayer.Share.Game
             {
                 Run(transport.Poll);
                 Run(protocol.Pump);
+                Run(JamTick);
                 if (lostPeers.Count > 0)
                 {
                     List<ulong> lost = lostPeers.ToList();
@@ -227,7 +241,17 @@ namespace PuckMusicPlayer.Share.Game
                 return;
             }
             transport.ShouldAccept = ShouldAccept;
-            transport.MessageReceived += (peer, data) => protocol.Receive(peer, data);
+            transport.MessageReceived += (peer, data) =>
+            {
+                if (JamSession.IsJamMessage(data))
+                {
+                    jam.Receive(peer, data);
+                }
+                else
+                {
+                    protocol.Receive(peer, data);
+                }
+            };
             transport.PeerLost += (peer, reason) => lostPeers.Add(peer);
             protocol = new ShareProtocol(transport, installer, CurrentLibrary, () => Time.unscaledTimeAsDouble, Plugin.Log.Info)
             {
@@ -236,6 +260,7 @@ namespace PuckMusicPlayer.Share.Game
             protocol.Offered += OnOffered;
             protocol.Changed += OnTransferChanged;
             protocol.Received += OnReceived;
+            StartJamSession();
             Plugin.Log.Info("Sharing with other players over Steam is ready");
         }
 
@@ -246,6 +271,11 @@ namespace PuckMusicPlayer.Share.Game
             if (!Settings.AllowIncoming)
             {
                 return false;
+            }
+            // Jam members (some may not be friends or in the server) talk to each other for songs.
+            if (jam != null && (jam.IsMember(peer) || jam.Invites.Any(i => i.Host == peer)))
+            {
+                return true;
             }
             bool friend = SafeSteam(() => SteamFriends.HasFriend(new CSteamID(peer), EFriendFlags.k_EFriendFlagImmediate), false);
             if (friend)
@@ -834,6 +864,11 @@ namespace PuckMusicPlayer.Share.Game
 
         private void OnReceived(Transfer transfer)
         {
+            if (transfer.IsJam)
+            {
+                OnJamSongsReceived(transfer);
+                return;
+            }
             List<string> ids = new List<string>();
             for (int i = 0; i < transfer.Playlist.Songs.Count; i++)
             {
@@ -931,6 +966,10 @@ namespace PuckMusicPlayer.Share.Game
 
         private void OnPlaylistsChanged()
         {
+            if (jamPlaylist != null && !syncingJamPlaylist)
+            {
+                OnJamPlaylistEdited();
+            }
             // Forget pending songs of playlists that were deleted (or renamed: those songs can be added by hand).
             foreach (string name in pending.Entries.Select(e => e.Playlist).Distinct(StringComparer.OrdinalIgnoreCase).ToList())
             {
