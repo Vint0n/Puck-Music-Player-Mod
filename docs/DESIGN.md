@@ -185,7 +185,10 @@ its own filter memory and ramps gain changes over ~45 ms.
   position copied, `MusicOutput.audioSource` repointed), because a filter on an object with
   several AudioSources may not run on the music. Speakers keep their own sources. Every music
   source gets `bypassEffects = false`, and the Settings page shows whether the filter is running.
-- The equalizer is six RBJ peaking filters (Q 0.9). The graph draws the real response.
+- The equalizer is six RBJ peaking filters (Q 0.7) whose gains are solved together (a few
+  correction rounds) so the real response passes through every band's dot; on its own each
+  filter would lift its neighbours. The graph draws a monotone cubic through the dots, which
+  never overshoots between them.
 
 ## Caveats
 - **Hosting:** if a player hosts a server, their imported songs are in their `Puck/Music`, so the

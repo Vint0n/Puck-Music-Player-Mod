@@ -119,6 +119,44 @@ namespace PuckMusicPlayer.Tests
             Assert.InRange(curve.ResponseDb(1000), -0.5, 0.5);
         }
 
+        [Theory]
+        [InlineData(new float[] { 6, 3, 0, 0, 1, 0 })]          // the user's screenshot
+        [InlineData(new float[] { 6, 6, 6, 6, 6, 6 })]          // neighbours add up if not tuned together
+        [InlineData(new float[] { 12, 0, 0, 0, 0, -12 })]
+        [InlineData(new float[] { 6, -6, 6, -6, 6, -6 })]
+        [InlineData(new float[] { 0, 0, 12, 0, 0, 0 })]
+        public void TheCurvePassesThroughEveryDot(float[] gains)
+        {
+            foreach (int rate in new[] { 44100, 48000 })
+            {
+                var curve = EqualizerCurve.Create(rate, gains);
+                for (int i = 0; i < gains.Length; i++)
+                {
+                    Assert.InRange(curve.ResponseDb(EqualizerCurve.Frequencies[i]), gains[i] - 0.3, gains[i] + 0.3);
+                }
+            }
+        }
+
+        [Fact]
+        public void ExtremeZigZagsGetAsCloseAsTheFiltersAllowAndStayStable()
+        {
+            // Bands about an octave apart can't swing a full 24 dB between them; the tuning gets
+            // most of the way and points the right way, without wild overshoot.
+            float[] gains = { 12, -12, 12, -12, 12, -12 };
+            var curve = EqualizerCurve.Create(48000, gains);
+            for (int i = 0; i < gains.Length; i++)
+            {
+                double response = curve.ResponseDb(EqualizerCurve.Frequencies[i]);
+                Assert.InRange(response, gains[i] - 6, gains[i] + 6);
+                Assert.Equal(Math.Sign(gains[i]), Math.Sign(response));
+            }
+            // Nothing between the dots shoots far past them.
+            for (double f = 40; f < 20000; f *= 1.05)
+            {
+                Assert.InRange(curve.ResponseDb(f), -16, 16);
+            }
+        }
+
         [Fact]
         public void GainsAreClamped()
         {

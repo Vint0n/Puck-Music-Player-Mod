@@ -4,7 +4,8 @@ namespace PuckMusicPlayer.Player.Audio
 {
     /// <summary>
     /// A six-band equalizer like Spotify's: 60 Hz, 150 Hz, 400 Hz, 1 kHz, 2.4 kHz and 15 kHz,
-    /// each ±12 dB, each a peaking filter. Coefficients are
+    /// each ±12 dB. The filters are peaks tuned together so the response passes through every
+    /// band's setting (see BuildMatched). Coefficients are
     /// immutable and swapped in whole, so the main thread can change the gains while the
     /// audio thread runs <see cref="EqualizerState.Process"/>.
     /// </summary>
@@ -15,7 +16,13 @@ namespace PuckMusicPlayer.Player.Audio
         public const int BandCount = 6;
         public const float MaxGainDb = 12f;
 
-        private const double PeakQ = 0.9;
+        /// <summary>Wide bands (about 2 octaves) so the response between dots is a smooth hill, not a spike.</summary>
+        private const double PeakQ = 0.7;
+
+        private const int CorrectionRounds = 12;
+
+        /// <summary>How far a single filter may go to make the sum land on its dot.</summary>
+        private const double MaxFilterGainDb = 18;
 
         private readonly Biquad[] filters;
 
@@ -57,18 +64,47 @@ namespace PuckMusicPlayer.Player.Audio
                 gains[i] = Math.Max(-MaxGainDb, Math.Min(MaxGainDb, gain));
             }
 
-            var filters = new Biquad[BandCount];
-            for (int i = 0; i < BandCount; i++)
-            {
-                // A band above what the sample rate can carry would be unstable: leave it flat.
-                double frequency = Math.Min(Frequencies[i], sampleRate * 0.45);
-                // Peaks everywhere, so a band's dot is the curve's gain at that frequency.
-                filters[i] = Biquad.Peaking(sampleRate, frequency, gains[i], PeakQ);
-            }
+            var filters = BuildMatched(sampleRate, gains);
             return new EqualizerCurve(sampleRate, gains, filters);
         }
 
-        /// <summary>The curve's actual gain at a frequency, in dB, for drawing it.</summary>
+        /// <summary>
+        /// Peaking filters whose combined response passes through every band's setting.
+        /// Each band's filter also lifts its neighbours a little, so set naively a +6 dB band
+        /// next to another +6 dB band would read +8 at both and the curve wouldn't meet the
+        /// dots. A few correction rounds solve for the filter gains that land on the targets.
+        /// </summary>
+        private static Biquad[] BuildMatched(int sampleRate, float[] targets)
+        {
+            var frequencies = new double[BandCount];
+            for (int i = 0; i < BandCount; i++)
+            {
+                // A band above what the sample rate can carry would be unstable: keep it below Nyquist.
+                frequencies[i] = Math.Min(Frequencies[i], sampleRate * 0.45);
+            }
+
+            var gains = new double[BandCount];
+            for (int i = 0; i < BandCount; i++) gains[i] = targets[i];
+            var filters = new Biquad[BandCount];
+            for (int round = 0; ; round++)
+            {
+                for (int i = 0; i < BandCount; i++) filters[i] = Biquad.Peaking(sampleRate, frequencies[i], gains[i], PeakQ);
+                if (round == CorrectionRounds) break;
+                double worst = 0;
+                for (int i = 0; i < BandCount; i++)
+                {
+                    double response = 0;
+                    foreach (Biquad filter in filters) response += filter.MagnitudeDb(frequencies[i], sampleRate);
+                    double error = targets[i] - response;
+                    worst = Math.Max(worst, Math.Abs(error));
+                    gains[i] = Math.Max(-MaxFilterGainDb, Math.Min(MaxFilterGainDb, gains[i] + error));
+                }
+                if (worst < 0.05) break;
+            }
+            return filters;
+        }
+
+        /// <summary>The curve's actual gain at a frequency, in dB.</summary>
         public double ResponseDb(double frequency)
         {
             double total = 0;
