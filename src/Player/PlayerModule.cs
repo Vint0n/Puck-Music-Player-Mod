@@ -27,10 +27,13 @@ namespace PuckMusicPlayer.Player
             {
                 PlaylistCovers.Folder = System.IO.Path.Combine(Folder, "Covers");
                 controller = MusicController.Create(Folder);
+                Ui.ApplyTheme(controller.Settings.Theme);
                 PlayerPanel panel = PlayerPanel.Create(controller.gameObject, controller);
                 StartSharing(panel);
                 MiniPlayer.Create(controller.gameObject, controller, panel);
                 HotkeyListener.Create(controller.gameObject, controller, panel);
+                MenuButtons.Panel = panel;
+                MenuButtons.AddToExistingMenus();
                 Plugin.Log.Info("Music player started. Settings are in " + Folder);
                 return true;
             }
@@ -71,6 +74,7 @@ namespace PuckMusicPlayer.Player
                 Plugin.Log.Exception("Could not stop the music player cleanly", e);
             }
             controller = null;
+            MenuButtons.RemoveAll();
             Thumbnails.Clear();
         }
     }

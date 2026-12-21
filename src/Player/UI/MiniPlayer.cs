@@ -69,6 +69,7 @@ namespace PuckMusicPlayer.Player.UI
             mini.panel = panel;
             mini.InputCapture = UIInputCapture.None;
             controller.Changed += mini.OnControllerChanged;
+            Ui.ThemeChanged += mini.OnThemeChanged;
             UIManager.RegisterView(mini);
             mini.PopUp();
             return mini;
@@ -80,6 +81,7 @@ namespace PuckMusicPlayer.Player.UI
             {
                 controller.Changed -= OnControllerChanged;
             }
+            Ui.ThemeChanged -= OnThemeChanged;
             UIManager.UnregisterView(this);
             base.OnDestroy();
         }
@@ -112,13 +114,25 @@ namespace PuckMusicPlayer.Player.UI
             overlay.style.bottom = 0;
             overlay.pickingMode = PickingMode.Ignore;
             overlay.RegisterCallback<GeometryChangedEvent>(_ => ApplyPosition());
+            BuildCard();
+            root.Add(overlay);
+            return overlay;
+        }
 
+        /// <summary>Builds the card into the view, replacing any earlier one (after a theme change).</summary>
+        private void BuildCard()
+        {
+            overlay.Clear();
+            isPointerOver = false;
+            isDragging = false;
             card = Ui.Column();
+            // Place the card once it has a size (after a rebuild for a theme change, too).
+            card.RegisterCallback<GeometryChangedEvent>(_ => ApplyPosition());
             card.style.position = Position.Absolute;
             card.style.width = CardWidth;
             card.style.backgroundColor = Ui.WindowColor;
             Ui.SetRadius(card.style, 10f);
-            Ui.SetBorder(card.style, 1f, new Color(1f, 1f, 1f, 0.12f));
+            Ui.SetBorder(card.style, 1f, Ui.Overlay(0.12f));
             Ui.SetPadding(card.style, 10f);
             card.RegisterCallback<PointerEnterEvent>(_ => isPointerOver = true);
             card.RegisterCallback<PointerLeaveEvent>(_ =>
@@ -167,9 +181,16 @@ namespace PuckMusicPlayer.Player.UI
             controls.style.marginTop = 6;
             controls.style.justifyContent = Justify.Center;
             card.Add(controls);
+        }
 
-            root.Add(overlay);
-            return overlay;
+        private void OnThemeChanged()
+        {
+            if (overlay != null)
+            {
+                BuildCard();
+                shownSong = null;
+                MarkDirty();
+            }
         }
 
         protected override void Render()
@@ -270,7 +291,7 @@ namespace PuckMusicPlayer.Player.UI
         /// <summary>Places the card from the saved position, which is a fraction of the screen so it survives resolution changes.</summary>
         private void ApplyPosition()
         {
-            if (card == null || overlay == null || isDragging || float.IsNaN(overlay.layout.width))
+            if (card == null || overlay == null || isDragging || float.IsNaN(overlay.layout.width) || float.IsNaN(card.layout.width))
             {
                 return;
             }
