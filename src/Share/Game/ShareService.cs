@@ -966,10 +966,6 @@ namespace PuckMusicPlayer.Share.Game
 
         private void OnPlaylistsChanged()
         {
-            if (jamPlaylist != null && !syncingJamPlaylist)
-            {
-                OnJamPlaylistEdited();
-            }
             // Forget pending songs of playlists that were deleted (or renamed: those songs can be added by hand).
             foreach (string name in pending.Entries.Select(e => e.Playlist).Distinct(StringComparer.OrdinalIgnoreCase).ToList())
             {

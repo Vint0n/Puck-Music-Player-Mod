@@ -104,6 +104,7 @@ namespace PuckMusicPlayer.Share
             Control = 109,
             Keepalive = 110,
             Fetch = 111,
+            Move = 112,
         }
 
         private class Snapshot
@@ -333,6 +334,26 @@ namespace PuckMusicPlayer.Share
             }
         }
 
+        /// <summary>Moves a queue entry to <paramref name="index"/> (through the host, for members).</summary>
+        public void Move(int entryId, int index)
+        {
+            if (Role == JamRole.Host)
+            {
+                JamEntry entry = Entry(entryId);
+                if (entry == null || index < 0 || index >= queue.Count || queue.IndexOf(entry) == index)
+                {
+                    return;
+                }
+                queue.Remove(entry);
+                queue.Insert(index, entry);
+                BroadcastSnapshot();
+            }
+            else if (Role == JamRole.Member)
+            {
+                Send(Host, MessageType.Move, w => { w.Write(entryId); w.Write(index); });
+            }
+        }
+
         /// <summary>Member: asks the host to change the music.</summary>
         public void RequestControl(JamControl control, float position = 0f, int entryId = -1)
         {
@@ -491,6 +512,12 @@ namespace PuckMusicPlayer.Share
                     case MessageType.Remove:
                         Remove(r.ReadInt32());
                         return;
+                    case MessageType.Move:
+                        {
+                            int entryId = r.ReadInt32();
+                            Move(entryId, r.ReadInt32());
+                            return;
+                        }
                     case MessageType.Control:
                         {
                             JamControl control = (JamControl)r.ReadByte();

@@ -12,23 +12,19 @@ namespace PuckMusicPlayer.Share.Game
     /// <summary>
     /// The Jam in game: ties <see cref="JamSession"/> to the music player.
     ///
-    /// The Jam's queue is a playlist ("Jam") that's the active playlist while the Jam runs, so the panel, mini
-    /// player and hotkeys all work on it as usual. The host's player plays it normally and the session broadcasts
-    /// what's playing; members' players follow (<see cref="MusicController.PlayAt"/>), and their buttons go to the
-    /// host (<see cref="MusicController.Remote"/>). Songs added to or removed from the Jam playlist from the panel
-    /// become adds and removes on the shared queue.
+    /// The Jam's shared queue replaces the active playlist while the Jam runs (<see cref="MusicController.SetJamSongs"/>),
+    /// so the mini player and hotkeys work on it as usual, and the Queue page shows it. The host's player plays it
+    /// normally and the session broadcasts what's playing; members' players follow (<see cref="MusicController.PlayAt"/>),
+    /// and their buttons go to the host (<see cref="MusicController.Remote"/>). Add to queue adds to the shared queue.
     /// </summary>
     internal sealed partial class ShareService
     {
-        private const string JamPlaylistBaseName = "Jam";
         private const float FollowThresholdSeconds = 1.0f;
         private const float FollowSettleSeconds = 3f;
         private const double FetchRetrySeconds = 60;
 
         private JamSession jam;
-        private string jamPlaylist;
-        private string playlistBeforeJam;
-        private bool syncingJamPlaylist;
+        private List<string> jamSongsSet;
         private float jamTickAt;
         private float lastFollowAt = float.NegativeInfinity;
 
@@ -45,7 +41,8 @@ namespace PuckMusicPlayer.Share.Game
 
         public JamSession Jam => jam;
 
-        public string JamPlaylistName => jam != null && jam.InJam ? jamPlaylist : null;
+        /// <summary>The listener's song id for a queue entry, or null while they don't have it.</summary>
+        public string JamLocalId(int entryId) => jamLocalIds.TryGetValue(entryId, out string id) ? id : null;
 
         /// <summary>Queue entries the listener doesn't have yet.</summary>
         public int JamSongsMissing => jam == null || !jam.InJam ? 0 : jam.Queue.Count(e => !jamLocalIds.ContainsKey(e.Id));
@@ -132,48 +129,67 @@ namespace PuckMusicPlayer.Share.Game
             jamFetchAskedAt.Clear();
             followEntry = -1;
             followPending = false;
-            if (jamPlaylist == null || controller.Playlists.Find(jamPlaylist) == null)
-            {
-                playlistBeforeJam = controller.Settings.ActivePlaylist;
-                Playlist playlist = CreatePlaylist(JamPlaylistBaseName, new List<string>());
-                jamPlaylist = playlist?.Name;
-                Settings.JamPlaylist = jamPlaylist;
-                SaveSettings();
-            }
-            else
-            {
-                SyncJamPlaylist();
-            }
+            jamSongsSet = new List<string>();
             controller.JamActive = true;
             controller.JamFollowing = jam.Role == JamRole.Member;
             controller.Remote = OnLocalControl;
-            controller.SetActivePlaylist(jamPlaylist);
-            OpenPlaylistInPanel?.Invoke(jamPlaylist);
+            controller.JamAddToQueue = AddSongToJam;
+            controller.SetJamSongs(jamSongsSet);
+            ResolveJamSongs();
+            OpenQueueInPanel?.Invoke();
         }
 
         private void StopJamLocally()
         {
             controller.Remote = null;
+            controller.JamAddToQueue = null;
             controller.JamActive = false;
             controller.JamFollowing = false;
-            string playlist = jamPlaylist;
-            jamPlaylist = null;
             jamLocalIds.Clear();
-            if (playlist != null)
+            if (jamSongsSet != null)
             {
-                string back = playlistBeforeJam != null && (PlaylistStore.IsBuiltIn(playlistBeforeJam) || controller.Playlists.Find(playlistBeforeJam) != null)
-                    ? playlistBeforeJam
-                    : PlayerSettings.BuiltInPlaylistName;
-                controller.SetActivePlaylist(back);
-                Playlist jamList = controller.Playlists.Find(playlist);
-                if (jamList != null)
-                {
-                    controller.Playlists.Delete(jamList);
-                }
+                jamSongsSet = null;
+                controller.SetJamSongs(null);
             }
-            Settings.JamPlaylist = null;
-            SaveSettings();
         }
+
+        /// <summary>Set by the panel so the service can show the Queue page.</summary>
+        public Action OpenQueueInPanel { get; set; }
+
+        /// <summary>Adds one of the listener's songs to the Jam's queue.</summary>
+        private void AddSongToJam(string songId)
+        {
+            Song song = controller.FindSong(songId);
+            if (song?.AudioFilePath == null || jam == null || !jam.InJam)
+            {
+                return;
+            }
+            SharedSong shared = SongFiles.In(Path.GetDirectoryName(song.AudioFilePath)).Describe(songId, includeSize: true);
+            shared.Artist = shared.Artist ?? (string.IsNullOrEmpty(song.Artist) ? null : song.Artist);
+            shared.Name = shared.Name ?? song.Name;
+            jam.Add(new[] { shared });
+            SetNotice("Added " + MusicController.DisplayName(song) + " to the Jam queue.");
+        }
+
+        public void PlayJamEntry(int entryId)
+        {
+            if (jam == null || !jam.InJam)
+            {
+                return;
+            }
+            if (jam.Role == JamRole.Member)
+            {
+                jam.RequestControl(JamControl.PlayEntry, 0f, entryId);
+            }
+            else if (jamLocalIds.TryGetValue(entryId, out string id))
+            {
+                controller.PlayAt(id, 0f, true);
+            }
+        }
+
+        public void RemoveJamEntry(int entryId) => jam?.Remove(entryId);
+
+        public void MoveJamEntry(int entryId, int index) => jam?.Move(entryId, index);
 
         /// <summary>A Jam playlist left behind by a crash is removed at the next start.</summary>
         private void CleanLeftoverJamPlaylist()
@@ -202,12 +218,6 @@ namespace PuckMusicPlayer.Share.Game
             jam.Pump();
             if (!jam.InJam)
             {
-                return;
-            }
-            if (jamPlaylist == null || controller.Playlists.Find(jamPlaylist) == null)
-            {
-                // The listener deleted the Jam playlist: that's leaving.
-                LeaveJam();
                 return;
             }
             if (Time.unscaledTime >= jamTickAt)
@@ -267,15 +277,14 @@ namespace PuckMusicPlayer.Share.Game
             }
             if (changed)
             {
-                SyncJamPlaylist();
+                SyncJamQueue();
             }
         }
 
-        /// <summary>Makes the Jam playlist match the shared queue (the songs the listener has, in queue order).</summary>
-        private void SyncJamPlaylist()
+        /// <summary>Makes the player's queue match the shared queue (the songs the listener has, in queue order).</summary>
+        private void SyncJamQueue()
         {
-            Playlist playlist = jamPlaylist != null ? controller.Playlists.Find(jamPlaylist) : null;
-            if (playlist == null)
+            if (jamSongsSet == null)
             {
                 return;
             }
@@ -287,75 +296,12 @@ namespace PuckMusicPlayer.Share.Game
                     wanted.Add(id);
                 }
             }
-            if (playlist.Songs.SequenceEqual(wanted))
+            if (jamSongsSet.SequenceEqual(wanted))
             {
                 return;
             }
-            syncingJamPlaylist = true;
-            try
-            {
-                PlaylistStore store = controller.Playlists;
-                foreach (string id in playlist.Songs.Where(id => !wanted.Contains(id)).ToList())
-                {
-                    store.RemoveSong(playlist, id);
-                }
-                foreach (string id in wanted)
-                {
-                    store.AddSong(playlist, id);
-                }
-                for (int target = 0; target < wanted.Count; target++)
-                {
-                    int at = playlist.Songs.IndexOf(wanted[target]);
-                    if (at != target)
-                    {
-                        store.MoveSong(playlist, wanted[target], target - at);
-                    }
-                }
-            }
-            finally
-            {
-                syncingJamPlaylist = false;
-            }
-        }
-
-        /// <summary>The listener changed the Jam playlist from the panel: turn it into queue changes.</summary>
-        private void OnJamPlaylistEdited()
-        {
-            if (syncingJamPlaylist || jam == null || !jam.InJam)
-            {
-                return;
-            }
-            Playlist playlist = controller.Playlists.Find(jamPlaylist);
-            if (playlist == null)
-            {
-                return;
-            }
-            HashSet<string> queued = new HashSet<string>(jamLocalIds.Values, StringComparer.OrdinalIgnoreCase);
-            List<SharedSong> added = new List<SharedSong>();
-            foreach (string id in playlist.Songs.Where(id => !queued.Contains(id)))
-            {
-                Song song = controller.FindSong(id);
-                if (song?.AudioFilePath != null)
-                {
-                    SharedSong shared = SongFiles.In(Path.GetDirectoryName(song.AudioFilePath)).Describe(id, includeSize: true);
-                    shared.Artist = shared.Artist ?? (string.IsNullOrEmpty(song.Artist) ? null : song.Artist);
-                    shared.Name = shared.Name ?? song.Name;
-                    added.Add(shared);
-                }
-            }
-            foreach (KeyValuePair<int, string> pair in jamLocalIds.ToList())
-            {
-                if (!playlist.Songs.Contains(pair.Value))
-                {
-                    jam.Remove(pair.Key);
-                }
-            }
-            if (added.Count > 0)
-            {
-                jam.Add(added);
-            }
-            // Put it back the way the queue has it; the host's answer brings the changes in.
-            SyncJamPlaylist();
+            jamSongsSet = wanted;
+            controller.SetJamSongs(wanted);
         }
 
         private void OnJamChanged()
@@ -363,7 +309,7 @@ namespace PuckMusicPlayer.Share.Game
             if (jam.InJam)
             {
                 ResolveJamSongs();
-                SyncJamPlaylist();
+                SyncJamQueue();
             }
             OnChanged();
         }
@@ -443,13 +389,26 @@ namespace PuckMusicPlayer.Share.Game
             {
                 return false;
             }
-            bool isJamPlaylist = playlist != null && string.Equals(playlist, jamPlaylist, StringComparison.OrdinalIgnoreCase);
-            if ((action == JamAction.PlaySong || action == JamAction.SetPlaylist) && !isJamPlaylist)
+            if (action == JamAction.SetPlaylist)
             {
-                SetNotice("You're in a Jam, so the Jam playlist is playing. Leave the Jam to play something else.");
+                SetNotice("You're in a Jam, so the Jam's queue is playing. Use Add to queue to add songs, or leave the Jam.");
                 return true;
             }
-            if (jam.Role == JamRole.Host || action == JamAction.SetPlaylist)
+            if (action == JamAction.PlaySong)
+            {
+                // Picking a song plays it for everyone if it's queued, and queues it if not.
+                int entry = EntryFor(songId, -1);
+                if (entry >= 0)
+                {
+                    PlayJamEntry(entry);
+                }
+                else
+                {
+                    AddSongToJam(songId);
+                }
+                return true;
+            }
+            if (jam.Role == JamRole.Host)
             {
                 return false;
             }
@@ -466,13 +425,6 @@ namespace PuckMusicPlayer.Share.Game
                     break;
                 case JamAction.Seek:
                     jam.RequestControl(JamControl.Seek, position);
-                    break;
-                case JamAction.PlaySong:
-                    int entry = EntryFor(songId, -1);
-                    if (entry >= 0)
-                    {
-                        jam.RequestControl(JamControl.PlayEntry, 0f, entry);
-                    }
                     break;
             }
             return true;
@@ -496,10 +448,7 @@ namespace PuckMusicPlayer.Share.Game
                     controller.Seek(position);
                     break;
                 case JamControl.PlayEntry:
-                    if (jamLocalIds.TryGetValue(entry, out string id))
-                    {
-                        controller.PlayFromPlaylist(jamPlaylist, id);
-                    }
+                    PlayJamEntry(entry);
                     break;
             }
         }

@@ -31,6 +31,12 @@ namespace PuckMusicPlayer.Player.Core
 
         private bool shuffle;
 
+        /// <summary>Songs the listener queued by hand ("Next in queue"), played before the rest of the playlist.</summary>
+        private readonly List<string> upNext = new List<string>();
+
+        /// <summary>A song from <see cref="upNext"/> that is playing now, or null when the playlist's song is.</summary>
+        private string manualCurrent;
+
         public PlayQueue(Random random = null)
         {
             this.random = random ?? new Random();
@@ -48,12 +54,95 @@ namespace PuckMusicPlayer.Player.Core
                     return;
                 }
                 shuffle = value;
-                RebuildOrder(Current);
+                RebuildOrder(OrderCurrent);
             }
         }
 
         /// <summary>The song that is playing, or null.</summary>
-        public string Current => index >= 0 && index < order.Count ? order[index] : null;
+        public string Current => manualCurrent ?? OrderCurrent;
+
+        /// <summary>The playlist's song at the play position, ignoring a queued song playing in between.</summary>
+        private string OrderCurrent => index >= 0 && index < order.Count ? order[index] : null;
+
+        /// <summary>True while a song queued by hand is playing.</summary>
+        public bool IsPlayingQueued => manualCurrent != null;
+
+        /// <summary>Songs queued by hand, in the order they'll play.</summary>
+        public IReadOnlyList<string> UpNext => upNext;
+
+        /// <summary>The playlist's songs still to come after the current one, in play order (shuffled when shuffle is on).</summary>
+        public List<string> Upcoming
+        {
+            get
+            {
+                int from = Math.Max(index + 1, 0);
+                return from >= order.Count ? new List<string>() : order.GetRange(from, order.Count - from);
+            }
+        }
+
+        /// <summary>Queues a song to play after the current one and any already queued.</summary>
+        public void Enqueue(string songId)
+        {
+            if (!string.IsNullOrEmpty(songId))
+            {
+                upNext.Add(songId);
+            }
+        }
+
+        public bool RemoveUpNext(int position)
+        {
+            if (position < 0 || position >= upNext.Count)
+            {
+                return false;
+            }
+            upNext.RemoveAt(position);
+            return true;
+        }
+
+        public bool MoveUpNext(int from, int to)
+        {
+            return Move(upNext, from, to);
+        }
+
+        public void ClearUpNext()
+        {
+            upNext.Clear();
+        }
+
+        /// <summary>Reorders the playlist's upcoming songs; positions count from the song after the current one.</summary>
+        public bool MoveUpcoming(int from, int to)
+        {
+            int start = Math.Max(index + 1, 0);
+            if (from < 0 || to < 0 || start + from >= order.Count || start + to >= order.Count)
+            {
+                return false;
+            }
+            return Move(order, start + from, start + to);
+        }
+
+        /// <summary>Skips a song in the playlist's upcoming songs for this round (it comes back next loop).</summary>
+        public bool RemoveUpcoming(int position)
+        {
+            int start = Math.Max(index + 1, 0);
+            if (position < 0 || start + position >= order.Count)
+            {
+                return false;
+            }
+            order.RemoveAt(start + position);
+            return true;
+        }
+
+        private static bool Move(List<string> list, int from, int to)
+        {
+            if (from < 0 || from >= list.Count || to < 0 || to >= list.Count || from == to)
+            {
+                return false;
+            }
+            string id = list[from];
+            list.RemoveAt(from);
+            list.Insert(to, id);
+            return true;
+        }
 
         public int Count => order.Count;
 
@@ -67,7 +156,7 @@ namespace PuckMusicPlayer.Player.Core
         /// </summary>
         public void SetSongs(IEnumerable<string> songIds)
         {
-            string current = Current;
+            string current = OrderCurrent;
             songs = new List<string>();
             HashSet<string> seen = new HashSet<string>();
             foreach (string id in songIds)
@@ -128,6 +217,7 @@ namespace PuckMusicPlayer.Player.Core
             {
                 return false;
             }
+            manualCurrent = null;
             if (shuffle)
             {
                 // Picking a song starts a new shuffle from that song.
@@ -151,6 +241,7 @@ namespace PuckMusicPlayer.Player.Core
             {
                 return false;
             }
+            manualCurrent = null;
             if (!shuffle || index < 0 || index >= order.Count)
             {
                 index = at;
@@ -175,15 +266,24 @@ namespace PuckMusicPlayer.Player.Core
         /// </summary>
         public string Next(bool songEnded)
         {
-            if (order.Count == 0)
+            if (order.Count == 0 && upNext.Count == 0 && (manualCurrent == null || !songEnded || Loop != LoopMode.One))
             {
                 index = -1;
+                manualCurrent = null;
                 return null;
             }
             if (songEnded && Loop == LoopMode.One && Current != null)
             {
                 return Current;
             }
+            if (upNext.Count > 0)
+            {
+                // Songs queued by hand come first; the playlist carries on from where it was afterwards.
+                manualCurrent = upNext[0];
+                upNext.RemoveAt(0);
+                return manualCurrent;
+            }
+            manualCurrent = null;
             if (index + 1 < order.Count)
             {
                 index++;
@@ -207,6 +307,15 @@ namespace PuckMusicPlayer.Player.Core
         /// <summary>Moves to the previous song and returns it.</summary>
         public string Previous()
         {
+            if (manualCurrent != null)
+            {
+                // Back from a queued song to the playlist's song before it.
+                manualCurrent = null;
+                if (OrderCurrent != null)
+                {
+                    return OrderCurrent;
+                }
+            }
             if (order.Count == 0)
             {
                 index = -1;

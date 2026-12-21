@@ -167,6 +167,12 @@ Presets: **Always** (everything on), **Vanilla** (everything but *During play*),
 - Saved as JSON in `Puck/MusicPlayer/` (`settings.json`, `playlists.json`).
 - An in-game panel built with Unity UI Toolkit (the game's UI framework), plus rebindable hotkeys.
 
+### Queue (`PlayQueue`)
+The play order has two parts: *Next in queue* (songs added with Add to queue, played first, in the order added) and
+the playlist's order from the current song on (shuffled when shuffle is on; each loop is a new shuffle). Both can be
+reordered and trimmed from the Queue page. A queued song playing doesn't move the playlist's position, so the
+playlist carries on where it was; Previous from a queued song goes back to the playlist's song.
+
 ### 5. Sharing (`src/Share/`)
 Three ways, all using the same matching: a shared song is found in the listener's library by folder name, else by
 artist and title with case, accents and punctuation ignored (`SongKey`, `LibraryMatcher`).
@@ -199,9 +205,9 @@ Players with the mod listen to one queue in sync. It rides on the same Steam mes
   play entry) and a `Keepalive` every 5 s. The host applies them and broadcasts a `Snapshot` (members and queue) on
   every change and `Playback` (entry, position, playing) on every song or play change and every 2 s.
   Silent members are dropped after 30 s; members give up on a silent host after 15 s.
-- The queue is a temporary **Jam** playlist, made the active one, so the panel, mini player and hotkeys work on it.
-  Panel edits to it become `Add`/`Remove`; the playlist is then put back to match the queue. It's deleted when the
-  Jam ends, or at the next start after a crash (`share-settings.json` remembers its name).
+- The shared queue replaces the active playlist while the Jam runs (`MusicController.SetJamSongs`), so the mini
+  player and hotkeys work on it, and the Queue page shows it. Add to queue becomes `Add`, dragging becomes `Move`.
+  Picking a song plays it for everyone if it's queued, and queues it if not; local shuffle is off during a Jam.
 - Each queue entry records who added it. A member without the song sends `Fetch` to that player, who offers it with
   the share protocol's Jam flag; Jam offers from members are accepted without asking and make no playlist.
 - Members follow the host: `MusicController.PlayAt` starts the song at the host's position plus half the Steam ping

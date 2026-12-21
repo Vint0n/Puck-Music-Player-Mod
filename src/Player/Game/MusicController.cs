@@ -605,6 +605,25 @@ namespace PuckMusicPlayer.Player.Game
         /// <summary>True while the game is opening the song file, when a seek would be lost.</summary>
         public bool IsLoadingSong => Music != null && GameAccess.IsLoading(Music);
 
+        /// <summary>
+        /// The Jam's shared queue (the listener's song ids, in queue order), which plays instead of the active
+        /// playlist while it's set. Null outside a Jam.
+        /// </summary>
+        public IReadOnlyList<string> JamSongs { get; private set; }
+
+        public void SetJamSongs(IReadOnlyList<string> ids)
+        {
+            JamSongs = ids;
+            // The Jam's order is the same for everyone, so no local shuffle while it plays.
+            Queue.Shuffle = ids == null && Settings.Shuffle;
+            if (ids != null)
+            {
+                Queue.ClearUpNext();
+            }
+            RebuildQueue();
+            RaiseChanged();
+        }
+
         /// <summary>Jam member: plays <paramref name="songId"/> from the active playlist at a position, to follow the host.</summary>
         public void PlayAt(string songId, float position, bool playing)
         {
@@ -629,6 +648,86 @@ namespace PuckMusicPlayer.Player.Game
             stopped = false;
             userPaused = !playing;
             RaiseChanged();
+        }
+
+        // ---------------------------------------------------------------- The queue
+
+        /// <summary>
+        /// Raised by AddToQueue, RemoveFromQueue and MoveInQueue during a Jam instead of changing the local queue:
+        /// the Jam's shared queue is changed instead (src/Share/Game/ShareService.Jam.cs).
+        /// </summary>
+        public Action<string> JamAddToQueue { get; set; }
+
+        /// <summary>Queues a song to play next, after songs already queued ("Next in queue").</summary>
+        public void AddToQueue(string songId)
+        {
+            if (Library?.Find(songId) == null)
+            {
+                return;
+            }
+            if (JamAddToQueue != null)
+            {
+                JamAddToQueue(songId);
+                return;
+            }
+            Queue.Enqueue(songId);
+            if (inControl && NowPlaying == null)
+            {
+                stopped = false;
+            }
+            RaiseChanged();
+        }
+
+        /// <summary>Removes a song from "Next in queue" (<paramref name="queued"/>) or from the playlist's upcoming songs.</summary>
+        public void RemoveFromQueue(bool queued, int position)
+        {
+            if (queued ? Queue.RemoveUpNext(position) : Queue.RemoveUpcoming(position))
+            {
+                RaiseChanged();
+            }
+        }
+
+        /// <summary>Reorders "Next in queue" (<paramref name="queued"/>) or the playlist's upcoming songs.</summary>
+        public void MoveInQueue(bool queued, int from, int to)
+        {
+            if (queued ? Queue.MoveUpNext(from, to) : Queue.MoveUpcoming(from, to))
+            {
+                RaiseChanged();
+            }
+        }
+
+        /// <summary>Plays a song from the queue right away: one of "Next in queue", or one of the playlist's upcoming songs.</summary>
+        public void PlayFromQueue(bool queued, int position)
+        {
+            if (!inControl)
+            {
+                return;
+            }
+            string id;
+            if (queued)
+            {
+                if (position < 0 || position >= Queue.UpNext.Count)
+                {
+                    return;
+                }
+                // Drop the queued songs before it, like skipping ahead in a queue.
+                for (int i = 0; i < position; i++)
+                {
+                    Queue.RemoveUpNext(0);
+                }
+                stopped = false;
+                Advance(false);
+                return;
+            }
+            List<string> upcoming = Queue.Upcoming;
+            if (position < 0 || position >= upcoming.Count)
+            {
+                return;
+            }
+            id = upcoming[position];
+            Queue.JumpTo(id);
+            Resume();
+            PlaySong(id, 0f, true);
         }
 
         // ---------------------------------------------------------------- Listener actions
@@ -770,7 +869,7 @@ namespace PuckMusicPlayer.Player.Game
         public void SetShuffle(bool shuffle)
         {
             Settings.Shuffle = shuffle;
-            Queue.Shuffle = shuffle;
+            Queue.Shuffle = shuffle && JamSongs == null;
             SaveSoon();
             RaiseChanged();
         }
@@ -898,7 +997,7 @@ namespace PuckMusicPlayer.Player.Game
             {
                 Settings.ActivePlaylist = PlayerSettings.BuiltInPlaylistName;
             }
-            List<string> ids = SongIdsOf(Settings.ActivePlaylist);
+            List<string> ids = JamSongs != null ? new List<string>(JamSongs) : SongIdsOf(Settings.ActivePlaylist);
             ids.RemoveAll(id => Library?.Find(id) == null);
             Queue.SetSongs(ids);
         }

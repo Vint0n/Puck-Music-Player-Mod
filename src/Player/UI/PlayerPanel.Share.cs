@@ -31,6 +31,13 @@ namespace PuckMusicPlayer.Player.UI
         {
             share = service;
             share.Changed += MarkDirty;
+            share.OpenQueueInPanel = () =>
+            {
+                if (isOpen)
+                {
+                    ShowPage(Page.Queue);
+                }
+            };
             share.OpenPlaylistInPanel = name =>
             {
                 if (isOpen)
@@ -104,7 +111,7 @@ namespace PuckMusicPlayer.Player.UI
                 {
                     if (jam.InJam)
                     {
-                        OpenPlaylist(share.JamPlaylistName);
+                        ShowPage(Page.Queue);
                     }
                     else
                     {
@@ -407,14 +414,10 @@ namespace PuckMusicPlayer.Player.UI
                 container.Add(row);
             }
 
-            string viewing = viewedPlaylist ?? controller.Settings.ActivePlaylist;
             if (jam.InJam)
             {
+                // The Jam's card is on the Queue page.
                 jamCardOpen = false;
-                if (page == Page.Playlist && string.Equals(viewing, share.JamPlaylistName, StringComparison.OrdinalIgnoreCase))
-                {
-                    container.Add(JamCard(jam));
-                }
                 return;
             }
             if (!jamCardOpen || page != Page.Playlist)
@@ -468,7 +471,7 @@ namespace PuckMusicPlayer.Player.UI
                 names.Add(member.Id == jam.Host ? member.Name + " (host)" : member.Name);
             }
             card.Add(Wrapped("Listening: " + string.Join(", ", names), 12));
-            string how = "Add songs to this playlist (the + on any song) to queue them for everyone. Removing one here removes it for everyone.";
+            string how = "Add to queue on any song queues it for everyone. Drag songs below to reorder; removing one removes it for everyone.";
             if (!hosting)
             {
                 how += " Play, pause, skip and seek control the music for everyone too.";

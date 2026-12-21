@@ -275,3 +275,41 @@ public class JamTests
         public bool Send(ulong peer, byte[] message) { queue.Enqueue((peer, message)); return true; }
     }
 }
+
+public class JamMoveTests
+{
+    private sealed class Port : PuckMusicPlayer.Share.IShareTransport
+    {
+        public readonly System.Collections.Generic.Queue<(ulong, byte[])> Out = new System.Collections.Generic.Queue<(ulong, byte[])>();
+        public bool Send(ulong peer, byte[] message) { Out.Enqueue((peer, message)); return true; }
+    }
+
+    [Xunit.Fact]
+    public void AnyoneCanReorderTheQueue()
+    {
+        Port hp = new Port(), mp = new Port();
+        var host = new PuckMusicPlayer.Share.JamSession(hp, 1, () => 0) { LocalName = "H" };
+        var member = new PuckMusicPlayer.Share.JamSession(mp, 2, () => 0) { LocalName = "M" };
+        void Run()
+        {
+            for (int i = 0; i < 20; i++)
+            {
+                while (hp.Out.Count > 0) member.Receive(1, hp.Out.Dequeue().Item2);
+                while (mp.Out.Count > 0) host.Receive(2, mp.Out.Dequeue().Item2);
+            }
+        }
+        host.StartHosting();
+        host.Invite(2);
+        Run();
+        member.Join(member.Invites[0]);
+        Run();
+        host.Add(new[] { "a", "b", "c" }.Select(id => new PuckMusicPlayer.Share.SharedSong { Id = id, Name = id }));
+        Run();
+        member.Move(member.Queue[2].Id, 0);
+        Run();
+        Xunit.Assert.Equal(new[] { "c", "a", "b" }, member.Queue.Select(e => e.Song.Id));
+        host.Move(host.Queue[0].Id, 2);
+        Run();
+        Xunit.Assert.Equal(new[] { "a", "b", "c" }, member.Queue.Select(e => e.Song.Id));
+    }
+}

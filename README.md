@@ -65,6 +65,13 @@ Press **F6** in game (or in the menus) to open the player panel. The other defau
 
 Settings and playlists are saved in `Puck/MusicPlayer/settings.json` and `playlists.json`.
 
+## The queue
+
+**Add to queue** on any song puts it in *Next in queue*: those songs play next, before the rest of the playlist. The
+**Queue** page (sidebar, or the queue button by the volume) shows what's playing, your queued songs, and what's next
+from the playlist, in play order. Drag songs by their handle to reorder, or remove them. With shuffle on, the playlist
+part is the shuffled order, and it's shuffled again every time the playlist starts over.
+
 ## Sharing playlists
 
 Open a playlist and press the **Share** button in its header. There are three ways to share:
@@ -84,8 +91,8 @@ Open a playlist and press the **Share** button in its header. There are three wa
 A Jam is listening together, like Spotify's Jam. Click **Jam** in the sidebar, then **Start a Jam**, and invite players
 from the list (the same people as for sending). They get an invite in chat and on their panel.
 
-- The queue is a **Jam** playlist everyone sees. Add songs to it from your own library with the + on any song; remove
-  one and it's gone for everyone. Anyone who doesn't have a queued song gets it from whoever added it.
+- The Jam has one shared queue, on the **Queue** page. **Add to queue** on any song queues it for everyone; anyone can
+  drag songs to reorder or remove them. Anyone who doesn't have a queued song gets it from whoever added it.
 - Everyone hears the same song at the same spot. The host's player is the clock, and everyone else follows it.
   Play, pause, skip and seek from anyone apply to everyone.
 - During a Jam, music plays wherever you are in the game (your "When to play" setting is set aside), and goals don't
