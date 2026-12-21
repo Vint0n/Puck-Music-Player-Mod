@@ -211,6 +211,12 @@ namespace PuckMusicPlayer.Player.UI
             PlayerSettings settings = controller.Settings;
 
             scroll.Add(SectionTitle("Sound"));
+            VisualElement volumeRow = SettingRow();
+            volumeRow.Add(SettingText("Music volume", "The same setting as Music in the game's Audio settings. Changing either one changes both."));
+            settingsVolume = new VolumeControl(160f);
+            volumeRow.Add(settingsVolume);
+            scroll.Add(volumeRow);
+            RenderVolumeSettings(scroll);
             bool dry = settings.DryAudio;
             scroll.Add(ToggleRow("Play music dry",
                 "In the arena, play music straight to your headphones instead of through the arena's speakers. Works with My music and Server music.",
