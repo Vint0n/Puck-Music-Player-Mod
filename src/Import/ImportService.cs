@@ -626,6 +626,7 @@ namespace PuckMusicPlayer.Import
                 }
 
                 seen.Remove(file);
+                PuckMusicPlayer.Player.Audio.SoundSystem.RecordLoudness(result.AudioPath, result.Lufs, result.PeakDb);
                 string summary = Describe(result);
                 Log.Info(name + ": " + summary);
                 Record(name, true, summary);

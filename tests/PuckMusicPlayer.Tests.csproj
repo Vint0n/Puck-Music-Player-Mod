@@ -19,6 +19,8 @@
     <Compile Include="..\src\Import\SongRemover.cs" Link="Import\SongRemover.cs" />
     <!-- The player's game-independent code: queue, playlists and settings. -->
     <Compile Include="..\src\Player\Core\*.cs" Link="Player\Core\%(Filename)%(Extension)" />
+    <!-- The sound processing, without its Unity glue. -->
+    <Compile Include="..\src\Player\Audio\Equalizer.cs;..\src\Player\Audio\LoudnessMeter.cs;..\src\Player\Audio\LoudnessCache.cs;..\src\Player\Audio\SoundSettings.cs;..\src\Player\Audio\SoundProcessor.cs" Link="Player\Audio\%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>

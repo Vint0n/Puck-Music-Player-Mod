@@ -18,6 +18,9 @@ All notable changes to Puck Music Player. Versions follow `MAJOR.MINOR.PATCH`
 - Remove songs from your files with the trash icon on a song row. Removed songs can be restored
   from the Add songs page for 7 days.
 
+- Volume controls like Spotify's: volume normalisation and a six-band equalizer with presets
+  you can save.
+
 ### Changed
 - Drop detection picks the biggest drop instead of the first loud moment: the intro's beat and a
   verse after a quiet bridge no longer win.
