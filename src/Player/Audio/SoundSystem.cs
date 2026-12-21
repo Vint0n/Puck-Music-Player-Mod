@@ -11,11 +11,11 @@ using UnityEngine;
 namespace PuckMusicPlayer.Player.Audio
 {
     /// <summary>
-    /// Volume normalisation, the volume level and the equalizer, applied to the music.
+    /// Volume normalisation and the equalizer, applied to the music.
     ///
     /// Every AudioSource that plays Puck's music (its own, and the arena speakers) gets a
     /// <see cref="MusicEffects"/> filter. Each frame the main thread works out what to apply
-    /// (the equalizer curve, and the gain that brings the playing song to the level's loudness)
+    /// (the equalizer curve, and the gain that brings the playing song to the target loudness)
     /// and publishes it as one snapshot that the filters read on the audio thread.
     ///
     /// Loudness is measured when a song is imported, and otherwise in the background on a
@@ -73,6 +73,12 @@ namespace PuckMusicPlayer.Player.Audio
             get { lock (queue) return queue.Count; }
         }
 
+        /// <summary>
+        /// Whether the effects are actually running: how many music sources called their
+        /// filter in the last second. 0 while nothing plays.
+        /// </summary>
+        public static int ActiveSourceCount => MusicEffects.ActiveCount(1.0);
+
         /// <summary>The gain normalisation applies to the playing song, in dB, or null when it isn't measured yet.</summary>
         public static double? CurrentGainDb { get; private set; }
 
@@ -110,6 +116,15 @@ namespace PuckMusicPlayer.Player.Audio
             lock (queue) queue.Clear();
             try { wake.Set(); } catch (ObjectDisposedException) { }
             snapshot = SoundSnapshot.Off;
+            try
+            {
+                MusicOutput output = FindMusicOutput();
+                if (output != null) DedicatedMusicSource.Restore(output);
+            }
+            catch (Exception e)
+            {
+                Plugin.Log.Warning("Could not hand the music back to the game's audio source: " + e.Message);
+            }
             MusicEffects.RemoveAll();
             if (host != null)
             {
@@ -164,16 +179,37 @@ namespace PuckMusicPlayer.Player.Audio
         /// <summary>Attaches the music filter to the sources Puck plays music through.</summary>
         internal static void AttachToMusic()
         {
+            MusicOutput output;
             try
             {
-                MusicOutput output = FindMusicOutput();
-                if (output != null) MusicEffects.AttachAll(Traverse.Create(output).Field("allSources").GetValue<List<AudioSource>>());
+                output = FindMusicOutput();
+                if (output == null) return;
+            }
+            catch (Exception e)
+            {
+                Plugin.Log.Warning("Could not find the music output: " + e.Message);
+                return;
+            }
+            try
+            {
+                DedicatedMusicSource.Ensure(output);
+            }
+            catch (Exception e)
+            {
+                if (!dedicatedFailed) Plugin.Log.Exception("Could not give the music its own audio source", e);
+                dedicatedFailed = true;
+            }
+            try
+            {
+                MusicEffects.AttachAll(Traverse.Create(output).Field("allSources").GetValue<List<AudioSource>>());
             }
             catch (Exception e)
             {
                 Plugin.Log.Warning("Could not attach the equalizer to the music: " + e.Message);
             }
         }
+
+        private static bool dedicatedFailed;
 
         private static MusicOutput FindMusicOutput()
         {
@@ -221,7 +257,7 @@ namespace PuckMusicPlayer.Player.Audio
                 SongLoudness loudness = Cache.Get(lastSongFile);
                 if (loudness != null)
                 {
-                    double db = SoundSettings.NormalizationGainDb(current.Level, loudness.Lufs, loudness.PeakDb);
+                    double db = SoundSettings.NormalizationGainDb(loudness.Lufs, loudness.PeakDb);
                     CurrentGainDb = db;
                     gain = (float)Math.Pow(10, db / 20);
                 }
@@ -358,6 +394,7 @@ namespace PuckMusicPlayer.Player.Audio
                 try
                 {
                     SoundSystem.Update();
+                    MusicEffects.ActiveCount(1.0); // logs the first call of each filter
                     // Cheap insurance for sources created without RebuildSourceLists (the patch covers the rest).
                     if (Time.unscaledTime >= nextAttach)
                     {
@@ -381,14 +418,39 @@ namespace PuckMusicPlayer.Player.Audio
 
         private readonly SoundProcessor processor = new SoundProcessor();
 
+        /// <summary>DSP time of the last filter call, written on the audio thread.</summary>
+        private double lastCall = double.NegativeInfinity;
+        private bool loggedFirstCall;
+        private volatile bool called;
+
         internal static void AttachAll(IEnumerable<AudioSource> sources)
         {
             if (sources == null) return;
             foreach (AudioSource source in sources)
             {
                 if (source == null) continue;
+                // A source set to bypass effects would skip the filter without a word.
+                if (source.bypassEffects) source.bypassEffects = false;
                 if (source.GetComponent<MusicEffects>() == null) All.Add(source.gameObject.AddComponent<MusicEffects>());
             }
+        }
+
+        /// <summary>How many filters ran within the last <paramref name="seconds"/>. Main thread.</summary>
+        internal static int ActiveCount(double seconds)
+        {
+            double now = AudioSettings.dspTime;
+            int count = 0;
+            foreach (MusicEffects effects in All)
+            {
+                if (effects == null) continue;
+                if (effects.called && !effects.loggedFirstCall)
+                {
+                    effects.loggedFirstCall = true;
+                    Plugin.Log.Info("Equalizer and normalisation running on " + effects.gameObject.name);
+                }
+                if (now - effects.lastCall <= seconds) count++;
+            }
+            return count;
         }
 
         internal static void RemoveAll()
@@ -409,6 +471,8 @@ namespace PuckMusicPlayer.Player.Audio
         {
             try
             {
+                lastCall = AudioSettings.dspTime;
+                called = true;
                 processor.Process(SoundSystem.Snapshot, data, channels);
             }
             catch (Exception)

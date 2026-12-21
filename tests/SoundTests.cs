@@ -173,20 +173,19 @@ namespace PuckMusicPlayer.Tests
     public class SoundSettingsTests
     {
         [Theory]
-        [InlineData(VolumeLevel.Normal, -8.0, -0.5, -6.0)]     // loud master: turned down to -14
-        [InlineData(VolumeLevel.Normal, -20.0, -10.0, 6.0)]    // quiet song with headroom: up 6 dB
-        [InlineData(VolumeLevel.Normal, -20.0, -3.0, 2.0)]     // quiet song, little headroom: up to 1 dB below peak
-        [InlineData(VolumeLevel.Loud, -20.0, -3.0, 9.0)]       // loud ignores the peak; the limiter catches it
-        [InlineData(VolumeLevel.Quiet, -8.0, -0.5, -15.0)]
-        public void NormalisesToTheLevelsLoudness(VolumeLevel level, double lufs, double peak, double expected)
+        [InlineData(-8.0, -0.5, -6.0)]     // loud master: turned down to -14
+        [InlineData(-20.0, -10.0, 6.0)]    // quiet song with headroom: up 6 dB
+        [InlineData(-20.0, -3.0, 2.0)]     // quiet song, little headroom: up to 1 dB below peak
+        [InlineData(-40.0, -30.0, 12.0)]   // never more than +12 dB
+        public void NormalisesToMinus14Lufs(double lufs, double peak, double expected)
         {
-            Assert.Equal(expected, SoundSettings.NormalizationGainDb(level, lufs, peak), 3);
+            Assert.Equal(expected, SoundSettings.NormalizationGainDb(lufs, peak), 3);
         }
 
         [Fact]
         public void UnmeasuredSongsAreLeftAlone()
         {
-            Assert.Equal(0, SoundSettings.NormalizationGainDb(VolumeLevel.Loud, null, null));
+            Assert.Equal(0, SoundSettings.NormalizationGainDb(null, null));
         }
 
         [Fact]
@@ -211,12 +210,11 @@ namespace PuckMusicPlayer.Tests
             try
             {
                 settings.EqualizerOn = true;
-                settings.Level = VolumeLevel.Loud;
+                settings.Normalize = false;
                 settings.Save(path);
-                Assert.Contains("\"Loud\"", File.ReadAllText(path));
                 SoundSettings loaded = SoundSettings.Load(path);
                 Assert.True(loaded.EqualizerOn);
-                Assert.Equal(VolumeLevel.Loud, loaded.Level);
+                Assert.False(loaded.Normalize);
                 Assert.Equal(settings.Bands, loaded.Bands);
                 Assert.Equal(2, loaded.UserPresets.Count);
                 Assert.Equal("mine", loaded.CurrentPresetName(), ignoreCase: true);
@@ -236,7 +234,6 @@ namespace PuckMusicPlayer.Tests
             {
                 SoundSettings loaded = SoundSettings.Load(path);
                 Assert.True(loaded.Normalize);
-                Assert.Equal(VolumeLevel.Normal, loaded.Level);
                 Assert.Equal(6, loaded.Bands.Length);
             }
             finally

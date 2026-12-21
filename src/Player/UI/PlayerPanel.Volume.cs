@@ -7,8 +7,8 @@ using UnityEngine.UIElements;
 namespace PuckMusicPlayer.Player.UI
 {
     /// <summary>
-    /// The "Volume controls" part of Settings, like Spotify's: volume normalisation, the
-    /// volume level and the equalizer. Owned by the sound code; PlayerPanel.Settings.cs calls
+    /// The "Volume controls" part of Settings, like Spotify's: volume normalisation and the
+    /// equalizer. (No Quiet/Normal/Loud level: the volume slider already does that job.) Owned by the sound code; PlayerPanel.Settings.cs calls
     /// <see cref="RenderVolumeSettings"/>.
     /// </summary>
     internal partial class PlayerPanel
@@ -26,7 +26,7 @@ namespace PuckMusicPlayer.Player.UI
 
             bool normalize = sound.Normalize;
             VisualElement normalizeRow = ToggleRow("Volume normalisation",
-                "Set the same volume level across everything you play.", normalize, () =>
+                "Play every song at the same loudness, so a quiet song and a loud one sound alike at the same volume.", normalize, () =>
                 {
                     sound.Normalize = !normalize;
                     SoundSystem.SettingsChanged();
@@ -43,16 +43,6 @@ namespace PuckMusicPlayer.Player.UI
                 note.style.whiteSpace = WhiteSpace.Normal;
                 container.Add(note);
             }
-
-            VisualElement levelRow = SettingRow();
-            levelRow.Add(SettingText("Volume level", "Choose a volume level to suit your environment. Loud may reduce audio quality."));
-            VolumeLevel level = sound.Level;
-            levelRow.Add(Ui.Segmented(
-                ("Quiet", level == VolumeLevel.Quiet, () => SetLevel(VolumeLevel.Quiet)),
-                ("Normal", level == VolumeLevel.Normal, () => SetLevel(VolumeLevel.Normal)),
-                ("Loud", level == VolumeLevel.Loud, () => SetLevel(VolumeLevel.Loud))));
-            levelRow.SetEnabled(normalize);
-            container.Add(levelRow);
 
             bool equalizer = sound.EqualizerOn;
             container.Add(ToggleRow("Equalizer", "Shape the sound: drag a dot up for more of that range, down for less.", equalizer, () =>
@@ -71,7 +61,9 @@ namespace PuckMusicPlayer.Player.UI
             drawnSoundVersion = SoundSystem.Version;
             container.schedule.Execute(() =>
             {
-                if (SoundSystem.Version != drawnSoundVersion && !dragInProgress && !savingPreset)
+                bool eqRunning = SoundSystem.Settings.EqualizerOn && SoundSystem.ActiveSourceCount > 0;
+                bool eqChanged = SoundSystem.Settings.EqualizerOn && eqRunning != drawnEqRunning;
+                if ((SoundSystem.Version != drawnSoundVersion || eqChanged) && !dragInProgress && !savingPreset)
                 {
                     drawnSoundVersion = SoundSystem.Version;
                     MarkDirty();
@@ -80,13 +72,7 @@ namespace PuckMusicPlayer.Player.UI
         }
 
         private bool dragInProgress;
-
-        private void SetLevel(VolumeLevel level)
-        {
-            SoundSystem.Settings.Level = level;
-            SoundSystem.SettingsChanged();
-            MarkDirty();
-        }
+        private bool drawnEqRunning;
 
         private static string NormalisationStatus(SoundSettings sound)
         {
@@ -149,6 +135,18 @@ namespace PuckMusicPlayer.Player.UI
 
             if (presetListOpen) panel.Add(PresetList(sound));
             if (savingPreset) panel.Add(SavePresetRow(sound));
+
+            bool running = SoundSystem.ActiveSourceCount > 0;
+            Label state = Ui.Label(running
+                ? "\u25CF Shaping the music now"
+                : "\u25CB Starts when music plays", 11, muted: !running);
+            if (running) state.style.color = Ui.AccentColor;
+            state.style.marginTop = 6;
+            state.tooltip = running
+                ? "The equalizer is running on the music, in the arena speakers and dry alike."
+                : "Nothing is playing yet, or the music hasn't reached the equalizer. If music plays and this stays grey, check Puck/Logs/Puck.log for \"PuckMusicPlayer\" lines.";
+            panel.Add(state);
+            drawnEqRunning = running;
 
             panel.Add(new EqualizerView(
                 () => SoundSystem.Settings.Bands,

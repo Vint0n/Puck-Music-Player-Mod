@@ -36,15 +36,15 @@ they're deleted. Removing the song that's playing takes effect when it stops.
 ## Volume controls
 Settings > Sound has Spotify-style volume controls:
 
-- **Volume normalisation** plays every song at about the same loudness. Each song's loudness
-  (LUFS, like Spotify) is measured when it's imported, or in the background for songs you
-  already have, and remembered in `Puck/MusicPlayer/loudness.json`.
-- **Volume level**: Quiet (-23 LUFS), Normal (-14) or Loud (-11). Quiet and Normal never push a song
-  into distortion; Loud may, and a soft limiter keeps it from clipping.
+- **Volume normalisation** plays every song at about the same loudness (-14 LUFS, Spotify's
+  default), so the volume slider means the same for every song. Each song's loudness is measured
+  when it's imported, or in the background for songs you already have, and remembered in
+  `Puck/MusicPlayer/loudness.json`. A song is never raised past 1 dB below its peak.
 - **Equalizer**: six bands from 60 Hz to 15 kHz, ±12 dB. Drag the dots, pick a preset, save
   your own, or reset. Settings live in `Puck/MusicPlayer/sound.json`.
 
-These apply to the music only, in the arena speakers and dry alike.
+These apply to the music only, in the arena speakers and dry alike. The music gets an audio
+source of its own for this, so the equalizer can't land on one of the game's other sounds.
 
 Files that can't be imported end up in `Import/Failed/` with a note saying why. `Puck/Logs/Puck.log`
 lists every import.
