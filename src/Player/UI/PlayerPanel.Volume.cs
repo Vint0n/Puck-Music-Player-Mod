@@ -94,7 +94,7 @@ namespace PuckMusicPlayer.Player.UI
             VisualElement panel = Ui.Column();
             Ui.SetPadding(panel.style, 12f);
             panel.style.marginBottom = 8;
-            panel.style.backgroundColor = new Color(1f, 1f, 1f, 0.06f);
+            panel.style.backgroundColor = Ui.Overlay(0.06f);
             Ui.SetRadius(panel.style, 8f);
 
             // Presets, Save preset ... Reset

@@ -120,7 +120,7 @@ namespace PuckMusicPlayer.Player.UI
 
                 // Grid: a vertical line per band, and the 0 dB line.
                 p.lineWidth = 1f;
-                p.strokeColor = new Color(1f, 1f, 1f, 0.08f);
+                p.strokeColor = Ui.Overlay(0.08f);
                 for (int i = 0; i < EqualizerCurve.BandCount; i++)
                 {
                     float x = BandX(i, r);
@@ -129,7 +129,7 @@ namespace PuckMusicPlayer.Player.UI
                     p.LineTo(new Vector2(x, bottom));
                     p.Stroke();
                 }
-                p.strokeColor = new Color(1f, 1f, 1f, 0.18f);
+                p.strokeColor = Ui.Overlay(0.18f);
                 p.BeginPath();
                 p.MoveTo(new Vector2(left - 12, zero));
                 p.LineTo(new Vector2(right + 12, zero));
@@ -162,7 +162,7 @@ namespace PuckMusicPlayer.Player.UI
                 for (int i = 0; i < EqualizerCurve.BandCount; i++)
                 {
                     float radius = i == dragging || i == hover ? DotRadius + 2 : DotRadius;
-                    p.fillColor = Color.white;
+                    p.fillColor = Ui.TextColor;
                     p.BeginPath();
                     p.Arc(new Vector2(BandX(i, r), GainY(bands[i], r)), radius, 0f, 360f);
                     p.Fill();
