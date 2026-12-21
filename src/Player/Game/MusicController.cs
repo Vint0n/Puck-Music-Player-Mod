@@ -558,7 +558,7 @@ namespace PuckMusicPlayer.Player.Game
             RaiseChanged();
         }
 
-        // ---------------------------------------------------------------- Jam (src/Share/Game/JamService.cs)
+        // ---------------------------------------------------------------- Jam (src/Share/Game/ShareService.Jam.cs)
 
         public enum JamAction
         {
