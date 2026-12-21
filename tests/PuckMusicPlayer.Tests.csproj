@@ -16,6 +16,7 @@
     <Compile Include="..\src\Import\SongFolder.cs" Link="Import\SongFolder.cs" />
     <Compile Include="..\src\Import\SongImporter.cs" Link="Import\SongImporter.cs" />
     <Compile Include="..\src\Import\SongInfoLookup.cs" Link="Import\SongInfoLookup.cs" />
+    <Compile Include="..\src\Import\SongRemover.cs" Link="Import\SongRemover.cs" />
     <!-- The player's game-independent code: queue, playlists and settings. -->
     <Compile Include="..\src\Player\Core\*.cs" Link="Player\Core\%(Filename)%(Extension)" />
   </ItemGroup>

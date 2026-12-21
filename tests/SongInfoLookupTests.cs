@@ -152,9 +152,68 @@ namespace PuckMusicPlayer.Tests
         [InlineData("Beyoncé", "Halo", "Beyonce", "Halo", true)]
         [InlineData("Artist A", "Song", "Artist B", "Song", false)]
         [InlineData("Artist", "Song", "Artist", "Song 2", false)]
+        [InlineData("Black Eyed Peas", "Pump It", "The Black Eyed Peas", "Pump It", true)]
+        [InlineData("The Black Eyed Peas", "I Gotta Feeling", "Black Eyed Peas", "I Gotta Feeling", true)]
+        [InlineData("The Weeknd", "Blinding Lights", "Weeknd", "Blinding Lights", true)]
+        [InlineData("Black Eyed Peas", "Pump It", "Black Eyed Peas", "Pump It (iTunes Originals Version)", false)]
         public void MatchesTheSameSongOnly(string artist, string title, string foundArtist, string foundTitle, bool expected)
         {
             Assert.Equal(expected, SongInfoLookup.Matches(artist, title, foundArtist, foundTitle));
+        }
+
+        [Theory]
+        [InlineData("Pump It (iTunes Originals Version)", true)]
+        [InlineData("Pump It - Single Version", true)]
+        [InlineData("Pump It [Explicit]", true)]
+        [InlineData("Pump It (Radio Edit)", true)]
+        [InlineData("Pump It (Remix)", false)]
+        [InlineData("Pump It (Live from Wembley)", false)]
+        [InlineData("Pump It (Instrumental)", false)]
+        [InlineData("Pump It - Acoustic", false)]
+        [InlineData("Pump It (Originally Performed by Black Eyed Peas) [Karaoke]", false)]
+        [InlineData("Pump It Louder", false)]
+        [InlineData("Pump It Harder (Bonus Track)", false)]
+        public void LooselyMatchesOtherVersionsOfTheSameRecording(string foundTitle, bool expected)
+        {
+            Assert.Equal(expected, SongInfoLookup.Matches("Black Eyed Peas", "Pump It", "Black Eyed Peas", foundTitle, loose: true));
+        }
+
+        [Fact]
+        public void PrefersTheExactSongOnEitherServiceOverAVersion()
+        {
+            // What the services answer for Pump It: iTunes only has another version, Deezer
+            // has the song under "The Black Eyed Peas".
+            var web = new FakeWeb()
+                .On(Itunes, ItunesResult(
+                    ("Black Eyed Peas", "Pump It (iTunes Originals Version)", "https://music.apple.com/a", "https://a.mzstatic.com/originals/100x100bb.jpg"),
+                    ("Tiësto & Black Eyed Peas", "Pump It Louder", "https://music.apple.com/b", "https://a.mzstatic.com/louder/100x100bb.jpg")))
+                .On(Deezer, "{\"data\":[{\"title\":\"Pump It\",\"artist\":{\"name\":\"The Black Eyed Peas\"},\"album\":{\"cover_xl\":\"https://cdn.deezer.com/monkey.jpg\"}}]}")
+                .On("https://cdn.deezer.com/monkey.jpg", Id3Builder.Jpeg)
+                .On("https://a.mzstatic.com/", Id3Builder.Png);
+
+            SongInfo info = new SongInfoLookup(web).Find("Black Eyed Peas", "Pump It");
+
+            Assert.Equal("Deezer", info.Source);
+            Assert.Equal(Id3Builder.Jpeg, info.CoverData);
+            Assert.Equal(1, web.Requests.Count(r => r.StartsWith(Itunes, StringComparison.Ordinal)));
+            Assert.Equal(1, web.Requests.Count(r => r.StartsWith(Deezer, StringComparison.Ordinal)));
+        }
+
+        [Fact]
+        public void FallsBackToAnotherVersionsCover()
+        {
+            var web = new FakeWeb()
+                .On(Itunes, ItunesResult(
+                    ("Black Eyed Peas", "Pump It (Remix)", "https://music.apple.com/r", "https://a.mzstatic.com/remix/100x100bb.jpg"),
+                    ("Black Eyed Peas", "Pump It (iTunes Originals Version)", "https://music.apple.com/a", "https://a.mzstatic.com/originals/100x100bb.jpg")))
+                .On(Deezer, "{\"data\":[]}")
+                .On("https://a.mzstatic.com/originals/600x600bb.jpg", Id3Builder.Jpeg);
+
+            SongInfo info = new SongInfoLookup(web).Find("Black Eyed Peas", "Pump It");
+
+            Assert.Equal("iTunes", info.Source);
+            Assert.Equal(Id3Builder.Jpeg, info.CoverData);
+            Assert.Equal(1, web.Requests.Count(r => r.StartsWith(Itunes, StringComparison.Ordinal)));
         }
     }
 

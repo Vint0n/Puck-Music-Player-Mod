@@ -59,7 +59,13 @@ namespace PuckMusicPlayer.Import
             var info = new SongInfo();
             if (wantCover)
             {
-                Match match = SafeMatch(() => FindOnItunes(artist, title)) ?? SafeMatch(() => FindOnDeezer(artist, title));
+                // The same song first on either service, then a version of it ("Pump It (iTunes
+                // Originals Version)") as a last resort. Responses are cached, so that's two requests.
+                var responses = new Dictionary<string, JObject>(StringComparer.Ordinal);
+                Match match = SafeMatch(() => FindOnItunes(responses, artist, title, false))
+                    ?? SafeMatch(() => FindOnDeezer(responses, artist, title, false))
+                    ?? SafeMatch(() => FindOnItunes(responses, artist, title, true))
+                    ?? SafeMatch(() => FindOnDeezer(responses, artist, title, true));
                 if (match?.CoverUrl != null)
                 {
                     byte[] image = web.Get(match.CoverUrl);
@@ -90,15 +96,14 @@ namespace PuckMusicPlayer.Import
             public string CoverUrl;
         }
 
-        private Match FindOnItunes(string artist, string title)
+        private Match FindOnItunes(Dictionary<string, JObject> responses, string artist, string title, bool loose)
         {
             string url = "https://itunes.apple.com/search?media=music&entity=song&limit=10&term=" + Uri.EscapeDataString(artist + " " + CleanTitle(title));
-            JObject json = GetJson(url);
-            if (json?["results"] is JArray results)
+            if (GetJson(responses, url)?["results"] is JArray results)
             {
                 foreach (JToken result in results)
                 {
-                    if (!Matches(artist, title, (string)result["artistName"], (string)result["trackName"])) continue;
+                    if (!Matches(artist, title, (string)result["artistName"], (string)result["trackName"], loose)) continue;
                     string artwork = (string)result["artworkUrl100"];
                     return new Match
                     {
@@ -111,15 +116,14 @@ namespace PuckMusicPlayer.Import
             return null;
         }
 
-        private Match FindOnDeezer(string artist, string title)
+        private Match FindOnDeezer(Dictionary<string, JObject> responses, string artist, string title, bool loose)
         {
             string url = "https://api.deezer.com/search?limit=10&q=" + Uri.EscapeDataString("artist:\"" + artist + "\" track:\"" + CleanTitle(title) + "\"");
-            JObject json = GetJson(url);
-            if (json?["data"] is JArray results)
+            if (GetJson(responses, url)?["data"] is JArray results)
             {
                 foreach (JToken result in results)
                 {
-                    if (!Matches(artist, title, (string)result["artist"]?["name"], (string)result["title"])) continue;
+                    if (!Matches(artist, title, (string)result["artist"]?["name"], (string)result["title"], loose)) continue;
                     return new Match
                     {
                         Source = "Deezer",
@@ -130,11 +134,16 @@ namespace PuckMusicPlayer.Import
             return null;
         }
 
-        private JObject GetJson(string url)
+        /// <summary>Fetches and parses a json response, once per lookup. Null when the request failed.</summary>
+        private JObject GetJson(Dictionary<string, JObject> responses, string url)
         {
+            if (responses.TryGetValue(url, out JObject cached)) return cached;
+            responses[url] = null; // a failed or broken response isn't asked for again
             byte[] bytes = web.Get(url);
             if (bytes == null || bytes.Length == 0) return null;
-            return JObject.Parse(Encoding.UTF8.GetString(bytes));
+            JObject json = JObject.Parse(Encoding.UTF8.GetString(bytes));
+            responses[url] = json;
+            return json;
         }
 
         private static Match SafeMatch(Func<Match> find)
@@ -147,14 +156,37 @@ namespace PuckMusicPlayer.Import
         /// True when a search result is the same song: same title (ignoring "(feat. ...)",
         /// "- Remastered" and punctuation) and an artist that overlaps with ours.
         /// </summary>
-        public static bool Matches(string artist, string title, string foundArtist, string foundTitle)
+        public static bool Matches(string artist, string title, string foundArtist, string foundTitle, bool loose = false)
         {
             if (string.IsNullOrWhiteSpace(foundArtist) || string.IsNullOrWhiteSpace(foundTitle)) return false;
-            if (Normalize(CleanTitle(title)) != Normalize(CleanTitle(foundTitle))) return false;
+            string ours = Normalize(CleanTitle(title));
+            if (ours != Normalize(CleanTitle(foundTitle)))
+            {
+                // Loosely, "Pump It (iTunes Originals Version)" or "Song - Single Version" is
+                // still the song, but a remix, live take, cover or karaoke track is not.
+                if (!loose || ours.Length == 0) return false;
+                string version = VersionSuffix.Match(foundTitle).Value;
+                if (version.Length == 0 || OtherRecording.IsMatch(version)) return false;
+                if (ours != Normalize(CleanTitle(foundTitle.Substring(0, foundTitle.Length - version.Length)))) return false;
+            }
 
-            var ours = ArtistNames(artist);
-            var theirs = ArtistNames(foundArtist);
-            return ours.Overlaps(theirs) || Normalize(artist) == Normalize(foundArtist);
+            var ourNames = ArtistNames(artist);
+            var theirNames = ArtistNames(foundArtist);
+            return ourNames.Overlaps(theirNames) || Normalize(WithoutThe(artist)) == Normalize(WithoutThe(foundArtist));
+        }
+
+        /// <summary>A trailing "(...)", "[...]" or " - ..." on a title.</summary>
+        private static readonly Regex VersionSuffix = new Regex(@"(\s*[\(\[][^\(\)\[\]]*[\)\]]|\s+-\s+[^-]+)$", RegexOptions.CultureInvariant);
+
+        /// <summary>Suffixes that mean a different recording, with different cover art.</summary>
+        private static readonly Regex OtherRecording = new Regex(
+            @"\b(remix|rmx|mix|live|acoustic|instrumental|karaoke|cover|tribute|sped|slowed|reverb|nightcore|8d|bootleg|flip|vip|demo|re-?recorded|taylor's version|originally performed)\b",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+        /// <summary>"The Black Eyed Peas" and "Black Eyed Peas" are the same band.</summary>
+        private static string WithoutThe(string name)
+        {
+            return Regex.Replace(name ?? string.Empty, @"^\s*the\s+", string.Empty, RegexOptions.IgnoreCase);
         }
 
         /// <summary>Drops "(feat. X)", "[Official Video]", " - Remastered 2011" style suffixes.</summary>
@@ -172,7 +204,7 @@ namespace PuckMusicPlayer.Import
             var names = new HashSet<string>(StringComparer.Ordinal);
             foreach (string part in Regex.Split(artist ?? string.Empty, @"\s*(?:,|&|\band\b|\bx\b|\bfeat\.?|\bft\.?|\bfeaturing\b|/|;)\s*", RegexOptions.IgnoreCase))
             {
-                string name = Normalize(part);
+                string name = Normalize(WithoutThe(part));
                 if (name.Length > 0) names.Add(name);
             }
             return names;

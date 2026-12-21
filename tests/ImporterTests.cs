@@ -229,6 +229,7 @@ namespace PuckMusicPlayer.Tests
         [InlineData("beke - 001deeper.mp3", "beke", "001deeper")]
         [InlineData("just a title.mp3", null, "just a title")]
         [InlineData("A - B - C.mp3", "A", "B - C")]
+        [InlineData("Black Eyed Peas \u2013 I Gotta Feeling (Lyrics)_320k.mp3", "Black Eyed Peas", "I Gotta Feeling")]
         public void GuessesFromFileNames(string file, string artist, string title)
         {
             SongFolder.GuessFromFileName(file, out string a, out string t);
@@ -248,6 +249,9 @@ namespace PuckMusicPlayer.Tests
         [InlineData("Buggles - Video Killed the Radio Star", "Buggles - Video Killed the Radio Star")]
         [InlineData("Lyrics", "Lyrics")]
         [InlineData("beke - 001deeper", "beke - 001deeper")]
+        [InlineData("Black Eyed Peas \u2013 I Gotta Feeling (Lyrics)_320k", "Black Eyed Peas - I Gotta Feeling")]
+        [InlineData("Artist\u2014Song", "Artist - Song")]
+        [InlineData("Jay-Z - Song", "Jay-Z - Song")]
         public void CleansDownloadedFileNames(string name, string expected)
         {
             Assert.Equal(expected, SongFolder.CleanDownloadName(name));
