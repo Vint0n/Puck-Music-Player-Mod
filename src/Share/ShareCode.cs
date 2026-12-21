@@ -103,7 +103,8 @@ namespace PuckMusicPlayer.Share
             }
         }
 
-        // {"v":1,"n":"Name","s":[["artist","name","drop","link","id"], ...]}
+        // {"v":1,"n":"Name","c":2,"s":[["artist","name","drop","link","id"], ...]}
+        // "c" is the index of the song whose cover is the playlist's cover; a code can't carry an image.
         // Trailing empty fields are left off, and so is the id when it's just "Artist - Name".
         internal static string ToCompactJson(SharedPlaylist playlist)
         {
@@ -139,6 +140,11 @@ namespace PuckMusicPlayer.Share
                 ["n"] = playlist?.Name ?? string.Empty,
                 ["s"] = songs,
             };
+            int cover = playlist?.CoverSongIndex() ?? -1;
+            if (cover >= 0)
+            {
+                root["c"] = cover;
+            }
             return root.ToString(Formatting.None);
         }
 
@@ -146,10 +152,12 @@ namespace PuckMusicPlayer.Share
         {
             JObject root = JObject.Parse(json);
             SharedPlaylist playlist = new SharedPlaylist { Name = SharedSong.Clean(root["n"]?.Type == JTokenType.String ? (string)root["n"] : null, 40) ?? "Shared playlist" };
+            int cover = root["c"]?.Type == JTokenType.Integer ? (int)root["c"] : -1;
             if (root["s"] is JArray songs)
             {
-                foreach (JToken token in songs)
+                for (int index = 0; index < songs.Count; index++)
                 {
+                    JToken token = songs[index];
                     if (!(token is JArray entry))
                     {
                         continue;
@@ -170,6 +178,10 @@ namespace PuckMusicPlayer.Share
                     if (song.Name != null || song.Id != null)
                     {
                         playlist.Songs.Add(song);
+                        if (index == cover)
+                        {
+                            playlist.CoverSong = song.Id;
+                        }
                     }
                 }
             }

@@ -25,6 +25,9 @@ namespace PuckMusicPlayer.Share
 
         public const string FileSuffix = " (Puck Music).zip";
 
+        /// <summary>The playlist's own cover image, at the top of the zip, plus ".png" or ".jpg".</summary>
+        public const string CoverEntryStem = "playlist-cover";
+
         /// <summary>Most songs one pack may hold, so a bad zip can't flood the Music folder.</summary>
         public const int MaxSongs = 2000;
 
@@ -43,7 +46,7 @@ namespace PuckMusicPlayer.Share
         /// Writes a pack of <paramref name="songs"/> (folders in Puck/Music) to <paramref name="zipPath"/>.
         /// Returns how many songs went in: folders without audio are left out.
         /// </summary>
-        public static int Write(string zipPath, string playlistName, IEnumerable<LocalSong> songs)
+        public static int Write(string zipPath, string playlistName, IEnumerable<LocalSong> songs, string coverSong = null, string coverImage = null)
         {
             SharedPlaylist playlist = new SharedPlaylist { Name = playlistName };
             string partial = zipPath + ".part";
@@ -77,6 +80,15 @@ namespace PuckMusicPlayer.Share
                         }
                         playlist.Songs.Add(files.Describe(song.Id, includeSize: true));
                         count++;
+                    }
+                    if (coverImage != null && File.Exists(coverImage) && new FileInfo(coverImage).Length <= PlaylistCoverRules.MaxBytes)
+                    {
+                        zip.AddFile(CoverEntryStem + PlaylistCoverRules.Extension(coverImage), coverImage);
+                        playlist.CoverImageSize = new FileInfo(coverImage).Length;
+                    }
+                    else if (coverSong != null && used.Contains(coverSong))
+                    {
+                        playlist.CoverSong = coverSong;
                     }
                     zip.AddText(ManifestName, JsonConvert.SerializeObject(new Manifest { Playlist = playlist }, Formatting.Indented));
                 }
@@ -165,6 +177,30 @@ namespace PuckMusicPlayer.Share
                 if (manifest?.Playlist != null)
                 {
                     result.PlaylistName = manifest.Playlist.Name;
+                    string coverSong = manifest.Playlist.CoverSong;
+                    if (coverSong != null)
+                    {
+                        result.CoverSongId = ids.TryGetValue(coverSong, out string local) ? local
+                            : matcher.Find(manifest.Playlist.Songs?.Find(s => s?.Id == coverSong))?.Id;
+                    }
+                    ZipEntry cover = files.FirstOrDefault(e => e.Name.IndexOf('/') < 0
+                        && Path.GetFileNameWithoutExtension(e.Name) == CoverEntryStem
+                        && PlaylistCoverRules.IsImageName(e.Name) && e.Size <= PlaylistCoverRules.MaxBytes);
+                    if (cover != null)
+                    {
+                        string folder = installer.NewStagingFolder();
+                        string path = Path.Combine(folder, CoverEntryStem + PlaylistCoverRules.Extension(cover.Name));
+                        try
+                        {
+                            zip.ExtractToFile(cover, path);
+                            result.CoverImagePath = path;
+                        }
+                        catch (Exception e) when (e is IOException || e is InvalidDataException)
+                        {
+                            SongInstaller.TryDeleteDirectory(folder);
+                            result.Problems.Add("playlist cover: " + e.Message);
+                        }
+                    }
                     foreach (SharedSong song in manifest.Playlist.Songs ?? new List<SharedSong>())
                     {
                         string id = song?.Id != null && ids.TryGetValue(song.Id, out string local) ? local : matcher.Find(song)?.Id;
@@ -335,6 +371,21 @@ namespace PuckMusicPlayer.Share
         public int SentToImporter { get; set; }
 
         public List<string> Problems { get; } = new List<string>();
+
+        /// <summary>The listener's id of the song whose cover the playlist uses, or null.</summary>
+        public string CoverSongId { get; set; }
+
+        /// <summary>The playlist's own cover, extracted to a staging folder. Call <see cref="CleanUp"/> once it's copied.</summary>
+        public string CoverImagePath { get; set; }
+
+        public void CleanUp()
+        {
+            if (CoverImagePath != null)
+            {
+                SongInstaller.TryDeleteDirectory(Path.GetDirectoryName(CoverImagePath));
+                CoverImagePath = null;
+            }
+        }
     }
 
     /// <summary>The files of a song folder, picked the way Puck picks them (first of each kind by name).</summary>

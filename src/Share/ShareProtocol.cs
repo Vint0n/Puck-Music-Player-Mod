@@ -80,6 +80,8 @@ namespace PuckMusicPlayer.Share
         internal Queue<SongFile> SendFiles { get; set; }
         internal FileStream SendStream { get; set; }
         internal bool SendKindIsAudio { get; set; }
+        internal string CoverPath { get; set; }
+        internal bool CoverSent { get; set; }
         internal bool PendingFinish { get; set; }
 
         // Receiving side.
@@ -89,6 +91,13 @@ namespace PuckMusicPlayer.Share
         internal long ReceiveLeft { get; set; }
         internal bool ReceiveHasAudio { get; set; }
         internal bool ReceiveKindIsAudio { get; set; }
+        internal string CoverFolder { get; set; }
+
+        /// <summary>Both sides: whether the playlist's own cover image goes along.</summary>
+        public bool WantCover { get; internal set; }
+
+        /// <summary>Incoming: the playlist's cover image once it arrived, until <see cref="ShareProtocol.Received"/> returns.</summary>
+        public string ReceivedCoverPath { get; internal set; }
 
         internal struct SongFile
         {
@@ -200,14 +209,23 @@ namespace PuckMusicPlayer.Share
         /// Offers <paramref name="playlist"/> to <paramref name="peer"/>. <paramref name="folders"/> are the songs'
         /// folders in Puck/Music, in the same order; each song's Size must be set for files to be sent.
         /// </summary>
-        public Transfer Offer(ulong peer, SharedPlaylist playlist, List<string> folders)
+        public Transfer Offer(ulong peer, SharedPlaylist playlist, List<string> folders, string coverImage = null)
         {
+            playlist.CoverImageSize = 0;
+            if (coverImage != null && File.Exists(coverImage) && new FileInfo(coverImage).Length <= PlaylistCoverRules.MaxBytes)
+            {
+                playlist.CoverImageSize = new FileInfo(coverImage).Length;
+            }
+            else
+            {
+                coverImage = null;
+            }
             if (playlist.Songs.Count > MaxOfferSongs)
             {
                 throw new ArgumentException("A playlist can have at most " + MaxOfferSongs + " songs to send.");
             }
             string name = peers.TryGetValue(peer, out Peer known) ? known.Name : null;
-            Transfer transfer = new Transfer(nextId++, peer, name, playlist, incoming: false, clock()) { Folders = folders };
+            Transfer transfer = new Transfer(nextId++, peer, name, playlist, incoming: false, clock()) { Folders = folders, CoverPath = coverImage };
             transfers.Add(transfer);
             string json = JsonConvert.SerializeObject(playlist);
             transfer.Outbox.Enqueue(Message(MessageType.Offer, w => { w.Write(transfer.Id); w.Write(json); }));
@@ -225,6 +243,7 @@ namespace PuckMusicPlayer.Share
             }
             List<int> songs = wanted.Where(i => i >= 0 && i < transfer.Playlist.Songs.Count).Distinct().ToList();
             transfer.Wanted = songs;
+            transfer.WantCover = transfer.Playlist.CoverImageSize > 0 && transfer.Playlist.CoverImageSize <= PlaylistCoverRules.MaxBytes;
             transfer.TotalBytes = songs.Sum(i => Math.Max(0, transfer.Playlist.Songs[i].Size));
             transfer.State = TransferState.Sending;
             transfer.LastActivity = clock();
@@ -233,9 +252,10 @@ namespace PuckMusicPlayer.Share
                 w.Write(transfer.Id);
                 w.Write(songs.Count);
                 foreach (int i in songs) w.Write(i);
+                w.Write(transfer.WantCover);
             }));
             Changed?.Invoke(transfer);
-            if (songs.Count == 0)
+            if (songs.Count == 0 && !transfer.WantCover)
             {
                 // Nothing to wait for: the sender sends Done straight away, but there's no need to wait for it.
                 Finish(transfer);
@@ -396,6 +416,7 @@ namespace PuckMusicPlayer.Share
                             }
                         }
                         transfer.Wanted = wanted;
+                        transfer.WantCover = r.BaseStream.Position < r.BaseStream.Length && r.ReadBoolean() && transfer.CoverPath != null;
                         transfer.TotalBytes = wanted.Sum(i => Math.Max(0, transfer.Playlist.Songs[i].Size));
                         transfer.State = TransferState.Sending;
                         transfer.LastActivity = clock();
@@ -473,6 +494,11 @@ namespace PuckMusicPlayer.Share
                         {
                             return;
                         }
+                        if (transfer.ReceiveStream != null)
+                        {
+                            Cancel(transfer, "A file arrived incomplete");
+                            return;
+                        }
                         try
                         {
                             CompleteSong(transfer);
@@ -501,6 +527,11 @@ namespace PuckMusicPlayer.Share
 
         private void StartFile(Transfer transfer, int song, FileKind kind, string extension, long length)
         {
+            if (song == -1)
+            {
+                StartCover(transfer, kind, extension, length);
+                return;
+            }
             if (!transfer.Wanted.Contains(song) || length < 0)
             {
                 throw new IOException("unexpected file");
@@ -554,6 +585,22 @@ namespace PuckMusicPlayer.Share
                 transfer.ReceiveStream.Dispose();
                 transfer.ReceiveStream = null;
             }
+        }
+
+        private void StartCover(Transfer transfer, FileKind kind, string extension, long length)
+        {
+            if (kind != FileKind.Cover || !transfer.WantCover || transfer.CoverFolder != null || transfer.ReceiveStream != null
+                || length <= 0 || length > Math.Min(transfer.Playlist.CoverImageSize, PlaylistCoverRules.MaxBytes))
+            {
+                throw new IOException("unexpected file");
+            }
+            transfer.CoverFolder = installer.NewStagingFolder();
+            string path = Path.Combine(transfer.CoverFolder, "playlist-cover" + (extension == ".png" ? ".png" : ".jpg"));
+            transfer.ReceivedCoverPath = path;
+            transfer.ReceiveKindIsAudio = false;
+            transfer.ReceiveStream = File.Create(path);
+            transfer.ReceiveLeft = length;
+            transfer.LastActivity = clock();
         }
 
         /// <summary>Moves the song received so far into Puck/Music.</summary>
@@ -628,6 +675,30 @@ namespace PuckMusicPlayer.Share
         /// <summary>Queues the next message of a send. Returns false once everything is queued.</summary>
         private bool QueueNext(Transfer transfer)
         {
+            if (transfer.WantCover && !transfer.CoverSent && transfer.SendSong < 0 && transfer.SendStream == null)
+            {
+                // The playlist's cover goes first: it's small, and the playlist can show it straight away.
+                transfer.CoverSent = true;
+                FileStream cover = File.OpenRead(transfer.CoverPath);
+                long coverLength = cover.Length;
+                if (coverLength != transfer.Playlist.CoverImageSize)
+                {
+                    cover.Dispose();
+                    return true; // changed since the offer: just leave it out
+                }
+                transfer.SendStream = cover;
+                transfer.SendKindIsAudio = false;
+                string coverExtension = PlaylistCoverRules.Extension(transfer.CoverPath);
+                transfer.Outbox.Enqueue(Message(MessageType.FileStart, w =>
+                {
+                    w.Write(transfer.Id);
+                    w.Write(-1);
+                    w.Write((byte)FileKind.Cover);
+                    w.Write(coverExtension);
+                    w.Write(coverLength);
+                }));
+                return true;
+            }
             if (transfer.SendStream != null)
             {
                 byte[] buffer = new byte[(int)Math.Min(ChunkSize, transfer.SendStream.Length - transfer.SendStream.Position)];
@@ -744,14 +815,32 @@ namespace PuckMusicPlayer.Share
                         }
                     }
                 }
-                Received?.Invoke(transfer);
+                try
+                {
+                    Received?.Invoke(transfer);
+                }
+                finally
+                {
+                    DeleteCover(transfer);
+                }
             }
             Changed?.Invoke(transfer);
+        }
+
+        private static void DeleteCover(Transfer transfer)
+        {
+            if (transfer.CoverFolder != null)
+            {
+                SongInstaller.TryDeleteDirectory(transfer.CoverFolder);
+                transfer.CoverFolder = null;
+            }
+            transfer.ReceivedCoverPath = null;
         }
 
         private void Fail(Transfer transfer, string reason)
         {
             CloseFiles(transfer);
+            DeleteCover(transfer);
             transfer.State = TransferState.Failed;
             transfer.Error = reason;
             Changed?.Invoke(transfer);

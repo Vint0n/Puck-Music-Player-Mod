@@ -448,3 +448,123 @@ public class ShareTests
         Assert.Empty(Directory.GetDirectories(pair.MusicB));
     }
 }
+
+public class ShareCoverTests
+{
+    private static string TempFolder()
+    {
+        string path = Path.Combine(Path.GetTempPath(), "pmp-cover-" + Path.GetRandomFileName());
+        Directory.CreateDirectory(path);
+        return path;
+    }
+
+    private static string Song(string music, string id, int bytes)
+    {
+        string folder = Path.Combine(music, id);
+        Directory.CreateDirectory(folder);
+        File.WriteAllBytes(Path.Combine(folder, "song.mp3"), new byte[bytes]);
+        int split = id.IndexOf(" - ");
+        File.WriteAllText(Path.Combine(folder, "song.json"), PuckMusicPlayer.Import.SongFolder.Json(id.Substring(0, split), id.Substring(split + 3), null, null));
+        return folder;
+    }
+
+    private static List<LocalSong> Scan(string music) => Directory.GetDirectories(music).Select(f =>
+    {
+        SongInstaller.ReadJson(Path.Combine(f, "song.json"), out string a, out string n, out _);
+        return new LocalSong(Path.GetFileName(f), a, n, f);
+    }).ToList();
+
+    [Fact]
+    public void ShareCodeCarriesTheCoverSong()
+    {
+        SharedPlaylist playlist = new SharedPlaylist { Name = "Mix", CoverSong = "B - Two" };
+        playlist.Songs.Add(new SharedSong { Id = "A - One", Artist = "A", Name = "One" });
+        playlist.Songs.Add(new SharedSong { Id = "B - Two", Artist = "B", Name = "Two" });
+        SharedPlaylist back = ShareCode.Decode(ShareCode.Encode(playlist));
+        Assert.Equal("B - Two", back.CoverSong);
+        Assert.Equal(1, back.CoverSongIndex());
+
+        playlist.CoverSong = null;
+        Assert.Null(ShareCode.Decode(ShareCode.Encode(playlist)).CoverSong);
+    }
+
+    [Fact]
+    public void PacksCarryTheCoverImageOrSong()
+    {
+        string root = TempFolder();
+        string mine = Path.Combine(root, "mine"), theirs = Path.Combine(root, "theirs");
+        Directory.CreateDirectory(theirs);
+        Song(mine, "A - One", 100);
+        Song(mine, "B - Two", 200);
+        string image = Path.Combine(root, "art.png");
+        File.WriteAllBytes(image, new byte[] { 0x89, 0x50, 0x4E, 0x47, 1, 2, 3 });
+        SongInstaller installer = new SongInstaller(theirs, Path.Combine(root, "staging"));
+
+        string withImage = Path.Combine(root, "image.zip");
+        SongPack.Write(withImage, "Mix", Scan(mine), coverSong: "B - Two", coverImage: image);
+        PackResult result = SongPack.Install(withImage, installer, new LibraryMatcher(Scan(theirs)), Path.Combine(root, "import"));
+        Assert.EndsWith(".png", result.CoverImagePath);
+        Assert.Equal(File.ReadAllBytes(image), File.ReadAllBytes(result.CoverImagePath));
+        Assert.Null(result.CoverSongId); // the image wins
+        result.CleanUp();
+        Assert.Empty(Directory.GetDirectories(Path.Combine(root, "staging")));
+
+        string withSong = Path.Combine(root, "song.zip");
+        SongPack.Write(withSong, "Mix", Scan(mine), coverSong: "B - Two");
+        PackResult second = SongPack.Install(withSong, installer, new LibraryMatcher(Scan(theirs)), Path.Combine(root, "import"));
+        Assert.Null(second.CoverImagePath);
+        Assert.Equal("B - Two", second.CoverSongId);
+    }
+
+    private sealed class Link : IShareTransport
+    {
+        public readonly Queue<byte[]> InFlight = new Queue<byte[]>();
+        public bool Send(ulong peer, byte[] message) { InFlight.Enqueue(message); return true; }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void DirectSendCarriesTheCoverImage(bool withSongs)
+    {
+        string root = TempFolder();
+        string musicA = Path.Combine(root, "a"), musicB = Path.Combine(root, "b");
+        Directory.CreateDirectory(musicB);
+        string folder = Song(musicA, "A - One", 3000);
+        string image = Path.Combine(root, "art.jpg");
+        byte[] art = new byte[100000];
+        new Random(3).NextBytes(art);
+        File.WriteAllBytes(image, art);
+
+        Link ab = new Link(), ba = new Link();
+        ShareProtocol a = new ShareProtocol(ab, new SongInstaller(musicA, Path.Combine(root, "sa")), () => new LibraryMatcher(Scan(musicA)), () => 0);
+        ShareProtocol b = new ShareProtocol(ba, new SongInstaller(musicB, Path.Combine(root, "sb")), () => new LibraryMatcher(Scan(musicB)), () => 0);
+        Transfer offered = null;
+        byte[] receivedArt = null;
+        b.Offered += t => offered = t;
+        b.Received += t => receivedArt = t.ReceivedCoverPath == null ? null : File.ReadAllBytes(t.ReceivedCoverPath);
+        void Run()
+        {
+            for (int i = 0; i < 1000; i++)
+            {
+                a.Pump(); b.Pump();
+                if (ab.InFlight.Count == 0 && ba.InFlight.Count == 0) return;
+                while (ab.InFlight.Count > 0) b.Receive(1, ab.InFlight.Dequeue());
+                while (ba.InFlight.Count > 0) a.Receive(2, ba.InFlight.Dequeue());
+            }
+        }
+
+        SharedPlaylist playlist = new SharedPlaylist { Name = "Mix" };
+        playlist.Songs.Add(SongFiles.In(folder).Describe("A - One", includeSize: true));
+        Transfer sending = a.Offer(2, playlist, new List<string> { folder }, image);
+        Run();
+        Assert.Equal(art.Length, offered.Playlist.CoverImageSize);
+        b.Accept(offered, withSongs ? new[] { 0 } : new int[0]);
+        Run();
+        Assert.Equal(TransferState.Done, offered.State);
+        Assert.Equal(TransferState.Done, sending.State);
+        Assert.Equal(art, receivedArt);
+        Assert.Equal(withSongs, Directory.Exists(Path.Combine(musicB, "A - One")));
+        Assert.Empty(Directory.GetDirectories(Path.Combine(root, "sb")));
+    }
+}

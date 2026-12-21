@@ -89,6 +89,44 @@ namespace PuckMusicPlayer.Share
 
         [JsonProperty("songs")]
         public List<SharedSong> Songs { get; set; } = new List<SharedSong>();
+
+        /// <summary>The sender's id of the song whose cover is the playlist's cover, or null.</summary>
+        [JsonProperty("coverSong", NullValueHandling = NullValueHandling.Ignore)]
+        public string CoverSong { get; set; }
+
+        /// <summary>Size of the playlist's own cover image, when one goes along (packs and direct sends).</summary>
+        [JsonProperty("coverImageSize", DefaultValueHandling = DefaultValueHandling.Ignore)]
+        public long CoverImageSize { get; set; }
+
+        /// <summary>The cover song as an index into <see cref="Songs"/>, or -1.</summary>
+        public int CoverSongIndex()
+        {
+            if (string.IsNullOrEmpty(CoverSong))
+            {
+                return -1;
+            }
+            return Songs.FindIndex(s => string.Equals(s.Id, CoverSong, StringComparison.OrdinalIgnoreCase));
+        }
+    }
+
+    /// <summary>Limits for a playlist's own cover image, the same as the player's.</summary>
+    public static class PlaylistCoverRules
+    {
+        public const long MaxBytes = 4L * 1024 * 1024;
+
+        public static bool IsImageName(string path)
+        {
+            string extension = System.IO.Path.GetExtension(path ?? string.Empty);
+            return string.Equals(extension, ".png", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(extension, ".jpg", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(extension, ".jpeg", StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>".png" or ".jpg".</summary>
+        public static string Extension(string path)
+        {
+            return string.Equals(System.IO.Path.GetExtension(path ?? string.Empty), ".png", StringComparison.OrdinalIgnoreCase) ? ".png" : ".jpg";
+        }
     }
 
     /// <summary>A song in the listener's own Music folder.</summary>
