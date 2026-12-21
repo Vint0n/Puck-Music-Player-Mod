@@ -42,6 +42,7 @@ namespace PuckMusicPlayer.Player.UI
             SoundAndMiniPlayer,
             Hotkeys,
             AddingSongs,
+            Colors,
             Sharing,
         }
 
@@ -51,6 +52,7 @@ namespace PuckMusicPlayer.Player.UI
             (SettingsTab.SoundAndMiniPlayer, IconKind.Music, "Sound & mini player"),
             (SettingsTab.Hotkeys, IconKind.Keyboard, "Hotkeys"),
             (SettingsTab.AddingSongs, IconKind.Folder, "Adding songs"),
+            (SettingsTab.Colors, IconKind.Palette, "Colors"),
             (SettingsTab.Sharing, IconKind.Share, "Sharing"),
         };
 
@@ -73,7 +75,7 @@ namespace PuckMusicPlayer.Player.UI
             tabs.style.flexWrap = Wrap.Wrap;
             tabs.style.paddingBottom = 10;
             tabs.style.borderBottomWidth = 1;
-            tabs.style.borderBottomColor = new Color(1f, 1f, 1f, 0.08f);
+            tabs.style.borderBottomColor = Ui.Overlay(0.08f);
             foreach ((SettingsTab tab, IconKind icon, string name) in SettingsTabs)
             {
                 tabs.Add(SettingsTabButton(tab, icon, name));
@@ -108,6 +110,9 @@ namespace PuckMusicPlayer.Player.UI
                         ("Open import folder", false, OpenImportFolderFromButton)));
                     RenderImportSettings(scroll);
                     break;
+                case SettingsTab.Colors:
+                    RenderColorSettings(scroll);
+                    break;
                 case SettingsTab.Sharing:
                     RenderSettingsExtras(scroll);
                     if (scroll.contentContainer.childCount == 0)
@@ -131,7 +136,7 @@ namespace PuckMusicPlayer.Player.UI
             button.style.marginRight = 6;
             button.style.marginBottom = 4;
             Ui.SetRadius(button.style, 16f);
-            Color normal = selected ? Ui.TextColor : new Color(1f, 1f, 1f, 0.08f);
+            Color normal = selected ? Ui.TextColor : Ui.Overlay(0.08f);
             button.style.backgroundColor = normal;
             Color ink = selected ? Ui.WindowColorOpaque : Ui.TextColor;
             button.Add(Icons.Image(icon, ink, 14));
@@ -142,7 +147,7 @@ namespace PuckMusicPlayer.Player.UI
             button.Add(label);
             if (!selected)
             {
-                button.RegisterCallback<PointerEnterEvent>(_ => button.style.backgroundColor = new Color(1f, 1f, 1f, 0.14f));
+                button.RegisterCallback<PointerEnterEvent>(_ => button.style.backgroundColor = Ui.Overlay(0.14f));
                 button.RegisterCallback<PointerLeaveEvent>(_ => button.style.backgroundColor = normal);
             }
             button.RegisterCallback<ClickEvent>(_ => Ui.Safe(() =>
@@ -264,7 +269,7 @@ namespace PuckMusicPlayer.Player.UI
             VisualElement row = Ui.Row();
             Ui.SetPadding(row.style, 10f);
             row.style.marginBottom = 4;
-            row.style.backgroundColor = new Color(1f, 1f, 1f, 0.04f);
+            row.style.backgroundColor = Ui.Overlay(0.04f);
             Ui.SetRadius(row.style, 8f);
             return row;
         }

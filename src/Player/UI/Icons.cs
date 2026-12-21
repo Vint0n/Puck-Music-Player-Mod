@@ -32,6 +32,8 @@ namespace PuckMusicPlayer.Player.UI
         VolumeLow,
         VolumeMute,
         Image,
+        Queue,
+        Palette,
     }
 
     /// <summary>
@@ -106,8 +108,9 @@ namespace PuckMusicPlayer.Player.UI
             bool active = false, bool primary = false)
         {
             Color iconColor = primary ? Ui.WindowColorOpaque : active ? Ui.AccentColor : Ui.TextColor;
-            Color normal = primary ? Color.white : Color.clear;
-            Color hover = primary ? new Color(0.88f, 0.9f, 0.94f, 1f) : Ui.ButtonHoverColor;
+            // The big play button is a circle in the text color, with the icon cut out in the window color.
+            Color normal = primary ? Ui.TextColor : Color.clear;
+            Color hover = primary ? Color.Lerp(Ui.TextColor, Ui.WindowColorOpaque, 0.12f) : Ui.ButtonHoverColor;
 
             Button button = new Button(() => Ui.Safe(onClick)) { text = string.Empty, tooltip = tooltip };
             Ui.AttachHint(button);
@@ -402,6 +405,24 @@ namespace PuckMusicPlayer.Player.UI
                     p.Arc(P(8.5f, 9.5f), 1.8f * scale, Angle.Degrees(0f), Angle.Degrees(360f));
                     p.Fill();
                     Polyline(p, P(4, 18), P(10, 12), P(14, 16), P(16.5f, 13.5f), P(20, 17));
+                    break;
+
+                case IconKind.Queue:
+                    // A list with a plus: add to queue, and the queue itself.
+                    Lines(p, P(3, 6), P(17, 6), P(3, 11), P(17, 11), P(3, 16), P(11, 16), P(18, 13), P(18, 21), P(14, 17), P(22, 17));
+                    break;
+
+                case IconKind.Palette:
+                    // A painter's palette: a ring with dots of paint.
+                    p.BeginPath();
+                    p.Arc(P(12, 12), 9f * scale, Angle.Degrees(0f), Angle.Degrees(360f));
+                    p.Stroke();
+                    foreach (Vector2 dot in new[] { P(8, 10), P(12, 7.5f), P(16, 10), P(15, 15) })
+                    {
+                        p.BeginPath();
+                        p.Arc(dot, 1.4f * scale, Angle.Degrees(0f), Angle.Degrees(360f));
+                        p.Fill();
+                    }
                     break;
 
                 case IconKind.Download:
