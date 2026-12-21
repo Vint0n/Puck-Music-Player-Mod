@@ -22,6 +22,7 @@ namespace PuckMusicPlayer.Player.UI
             Playlist,
             AddSongs,
             Settings,
+            Queue,
         }
 
         // ---------------------------------------------------------------- Hooks for other features
@@ -41,6 +42,25 @@ namespace PuckMusicPlayer.Player.UI
 
         /// <summary>Adds buttons to a playlist page's header, such as sharing. <paramref name="playlist"/> is null for All songs.</summary>
         partial void RenderPlaylistHeaderExtras(VisualElement header, Playlist playlist);
+
+        /// <summary>The Queue page: what plays now and next. Shown only once <see cref="QueueAvailable"/> says so.</summary>
+        partial void RenderQueuePage(VisualElement content);
+
+        /// <summary>Adds a song to the play queue (the song row's "Add to queue" button).</summary>
+        partial void AddSongToQueue(string songId);
+
+        /// <summary>Set <paramref name="available"/> to true to show the queue's page and buttons.</summary>
+        partial void QueueAvailable(ref bool available);
+
+        private bool IsQueueAvailable
+        {
+            get
+            {
+                bool available = false;
+                QueueAvailable(ref available);
+                return available;
+            }
+        }
 
         /// <summary>Adds sound options (such as an equalizer) to Settings, under the Music volume slider.</summary>
         partial void RenderVolumeSettings(VisualElement container);
@@ -99,6 +119,7 @@ namespace PuckMusicPlayer.Player.UI
             panel.controller = controller;
             panel.InputCapture = UIInputCapture.WhileVisible;
             controller.Changed += panel.OnControllerChanged;
+            Ui.ThemeChanged += panel.OnThemeChanged;
             UIManager.RegisterView(panel);
             return panel;
         }
@@ -109,6 +130,7 @@ namespace PuckMusicPlayer.Player.UI
             {
                 controller.Changed -= OnControllerChanged;
             }
+            Ui.ThemeChanged -= OnThemeChanged;
             UIManager.UnregisterView(this);
             base.OnDestroy();
         }
@@ -200,7 +222,15 @@ namespace PuckMusicPlayer.Player.UI
             overlay.style.alignItems = Align.Center;
             overlay.style.justifyContent = Justify.Center;
             overlay.pickingMode = PickingMode.Ignore;
+            BuildWindow(overlay);
+            root.Add(overlay);
+            return overlay;
+        }
 
+        /// <summary>Builds the window into the view, replacing any earlier one (after a theme change).</summary>
+        private void BuildWindow(VisualElement overlay)
+        {
+            overlay.Clear();
             window = Ui.Column();
             window.style.width = 980;
             window.style.height = 640;
@@ -210,7 +240,7 @@ namespace PuckMusicPlayer.Player.UI
             window.style.backgroundColor = Ui.WindowColor;
             window.style.overflow = Overflow.Hidden;
             Ui.SetRadius(window.style, 12f);
-            Ui.SetBorder(window.style, 1f, new Color(1f, 1f, 1f, 0.12f));
+            Ui.SetBorder(window.style, 1f, Ui.Overlay(0.12f));
             overlay.Add(window);
 
             // Header: title, whose music is playing, close.
@@ -253,15 +283,22 @@ namespace PuckMusicPlayer.Player.UI
             content.style.minWidth = 0;
             content.style.marginRight = 12;
             content.style.marginBottom = 10;
-            content.style.backgroundColor = Ui.SurfaceColor;
+            content.style.backgroundColor = Ui.PanelColor;
             Ui.SetRadius(content.style, 10f);
             content.style.overflow = Overflow.Hidden;
             body.Add(content);
 
             window.Add(BuildNowPlayingBar());
+        }
 
-            root.Add(overlay);
-            return overlay;
+        /// <summary>Rebuilds everything in the new colors.</summary>
+        private void OnThemeChanged()
+        {
+            if (View != null)
+            {
+                BuildWindow(View);
+                MarkDirty();
+            }
         }
 
         /// <summary>The bar along the bottom: song on the left, controls and progress in the middle, link on the right.</summary>
@@ -273,7 +310,7 @@ namespace PuckMusicPlayer.Player.UI
             bar.style.paddingLeft = 14;
             bar.style.paddingRight = 14;
             bar.style.borderTopWidth = 1;
-            bar.style.borderTopColor = new Color(1f, 1f, 1f, 0.08f);
+            bar.style.borderTopColor = Ui.Overlay(0.08f);
             bar.style.backgroundColor = new Color(0f, 0f, 0f, 0.25f);
 
             VisualElement left = Ui.Row();
@@ -335,7 +372,7 @@ namespace PuckMusicPlayer.Player.UI
             box.style.width = size;
             box.style.height = size;
             box.style.flexShrink = 0;
-            box.style.backgroundColor = new Color(1f, 1f, 1f, 0.08f);
+            box.style.backgroundColor = Ui.Overlay(0.08f);
             box.style.backgroundSize = new BackgroundSize(BackgroundSizeType.Cover);
             box.style.alignItems = Align.Center;
             box.style.justifyContent = Justify.Center;
@@ -412,6 +449,17 @@ namespace PuckMusicPlayer.Player.UI
                 case Page.Settings:
                     RenderSettingsPage();
                     break;
+                case Page.Queue:
+                    if (IsQueueAvailable)
+                    {
+                        RenderQueuePage(content);
+                    }
+                    else
+                    {
+                        page = Page.Playlist;
+                        RenderPlaylistPage();
+                    }
+                    break;
             }
             content.Query<ScrollView>().ForEach(view =>
             {
@@ -465,6 +513,10 @@ namespace PuckMusicPlayer.Player.UI
             }
 
             linkSlot.Clear();
+            if (IsQueueAvailable)
+            {
+                linkSlot.Add(Icons.Button(IconKind.Queue, () => ShowPage(page == Page.Queue ? Page.Playlist : Page.Queue), "Queue", 32, active: page == Page.Queue));
+            }
             string link = controller.NowPlaying?.Link;
             if (!string.IsNullOrEmpty(link))
             {

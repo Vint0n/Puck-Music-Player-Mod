@@ -186,6 +186,9 @@ namespace PuckMusicPlayer.Player.Core
 
         public HotkeySettings Hotkeys { get; set; } = new HotkeySettings();
 
+        /// <summary>The player's colors.</summary>
+        public ThemeSettings Theme { get; set; } = new ThemeSettings();
+
         public static PlayerSettings Load(string path, Action<string> warn)
         {
             try
@@ -219,6 +222,8 @@ namespace PuckMusicPlayer.Player.Core
             Hotkeys = Hotkeys ?? new HotkeySettings();
             MiniPlayer = MiniPlayer ?? new MiniPlayerSettings();
             MiniPlayer.Normalize();
+            Theme = Theme ?? new ThemeSettings();
+            Theme.Normalize();
             if (string.IsNullOrEmpty(ActivePlaylist))
             {
                 ActivePlaylist = BuiltInPlaylistName;

@@ -67,7 +67,7 @@ namespace PuckMusicPlayer.Player.UI
             picker.style.marginRight = 8;
             picker.style.marginBottom = 12;
             Ui.SetPadding(picker.style, 12f);
-            picker.style.backgroundColor = new Color(1f, 1f, 1f, 0.04f);
+            picker.style.backgroundColor = Ui.Overlay(0.04f);
             Ui.SetRadius(picker.style, 8f);
 
             VisualElement top = Ui.Row();
@@ -189,7 +189,7 @@ namespace PuckMusicPlayer.Player.UI
                 {
                     if (!selected)
                     {
-                        Ui.SetBorder(frame.style, 2f, new Color(1f, 1f, 1f, 0.3f));
+                        Ui.SetBorder(frame.style, 2f, Ui.Overlay(0.3f));
                     }
                 });
                 frame.RegisterCallback<PointerLeaveEvent>(_ => Ui.SetBorder(frame.style, 2f, selected ? Ui.AccentColor : Color.clear));

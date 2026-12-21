@@ -45,6 +45,7 @@ namespace PuckMusicPlayer.Player.UI
             pickingCover = false;
             coverMessage = null;
             addToPlaylistSongId = null;
+            colorDrafts.Clear();
             editingDropSongId = null;
             dropText = null;
             confirmDeleteUntil = float.NegativeInfinity;
@@ -71,6 +72,10 @@ namespace PuckMusicPlayer.Player.UI
             VisualElement pages = Ui.Column();
             pages.style.flexShrink = 0;
             pages.style.marginTop = 4;
+            if (IsQueueAvailable)
+            {
+                pages.Add(NavItem(IconKind.Queue, "Queue", null, page == Page.Queue, false, () => ShowPage(Page.Queue)));
+            }
             pages.Add(NavItem(IconKind.Folder, "Add songs", null, page == Page.AddSongs, false, () => ShowPage(Page.AddSongs)));
             pages.Add(NavItem(IconKind.Settings, "Settings", null, page == Page.Settings, false, () => ShowPage(Page.Settings)));
             sidebar.Add(pages);
@@ -80,7 +85,7 @@ namespace PuckMusicPlayer.Player.UI
             divider.style.flexShrink = 0;
             divider.style.marginTop = 8;
             divider.style.marginBottom = 10;
-            divider.style.backgroundColor = new Color(1f, 1f, 1f, 0.08f);
+            divider.style.backgroundColor = Ui.Overlay(0.08f);
             sidebar.Add(divider);
 
             sidebar.Add(SidebarHeading("Your library"));
@@ -139,7 +144,7 @@ namespace PuckMusicPlayer.Player.UI
             item.style.marginBottom = 2;
             item.style.flexShrink = 0;
             Ui.SetRadius(item.style, 6f);
-            Color normal = selected ? new Color(1f, 1f, 1f, 0.12f) : Color.clear;
+            Color normal = selected ? Ui.Overlay(0.12f) : Color.clear;
             item.style.backgroundColor = normal;
             item.Add(Icons.Image(icon, playing ? Ui.AccentColor : selected ? Ui.TextColor : Ui.MutedTextColor, 18));
             VisualElement text = Ui.Column();
@@ -158,7 +163,7 @@ namespace PuckMusicPlayer.Player.UI
                 text.Add(Ui.Label(playing ? "Playing  ·  " + detail : detail, 11, muted: true));
             }
             item.Add(text);
-            item.RegisterCallback<PointerEnterEvent>(_ => item.style.backgroundColor = selected ? normal : new Color(1f, 1f, 1f, 0.06f));
+            item.RegisterCallback<PointerEnterEvent>(_ => item.style.backgroundColor = selected ? normal : Ui.Overlay(0.06f));
             item.RegisterCallback<PointerLeaveEvent>(_ => item.style.backgroundColor = normal);
             item.RegisterCallback<ClickEvent>(_ => Ui.Safe(onClick));
             return item;
@@ -352,9 +357,9 @@ namespace PuckMusicPlayer.Player.UI
             row.style.paddingBottom = 4;
             row.style.marginBottom = 2;
             Ui.SetRadius(row.style, 6f);
-            Color normal = playing ? new Color(0.25f, 0.55f, 1f, 0.16f) : Color.clear;
+            Color normal = playing ? new Color(Ui.AccentColor.r, Ui.AccentColor.g, Ui.AccentColor.b, 0.16f) : Color.clear;
             row.style.backgroundColor = normal;
-            row.RegisterCallback<PointerEnterEvent>(_ => row.style.backgroundColor = playing ? normal : new Color(1f, 1f, 1f, 0.05f));
+            row.RegisterCallback<PointerEnterEvent>(_ => row.style.backgroundColor = playing ? normal : Ui.Overlay(0.05f));
             row.RegisterCallback<PointerLeaveEvent>(_ => row.style.backgroundColor = normal);
 
             Label number = Ui.Label((index + 1).ToString(), 12, muted: true);
@@ -400,6 +405,11 @@ namespace PuckMusicPlayer.Player.UI
             {
                 row.Add(DropButton(song));
                 RenderSongRowExtras(row, song);
+                if (IsQueueAvailable)
+                {
+                    string songId = song.Id;
+                    row.Add(Icons.Button(IconKind.Queue, () => AddSongToQueue(songId), "Add to queue", 28));
+                }
             }
             if (playlist != null)
             {
@@ -431,7 +441,7 @@ namespace PuckMusicPlayer.Player.UI
             picker.style.marginLeft = 66;
             picker.style.marginBottom = 6;
             Ui.SetPadding(picker.style, 8f);
-            picker.style.backgroundColor = Ui.SurfaceColor;
+            picker.style.backgroundColor = Ui.Overlay(0.06f);
             Ui.SetRadius(picker.style, 6f);
             Label label = Ui.Label("Add to:", 12, muted: true);
             label.style.marginRight = 8;
