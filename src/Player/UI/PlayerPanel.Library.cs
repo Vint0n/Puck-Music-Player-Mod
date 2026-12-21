@@ -22,6 +22,9 @@ namespace PuckMusicPlayer.Player.UI
         private bool renaming;
         private TextField renameField;
 
+        /// <summary>What has been typed in the rename box, kept across redraws.</summary>
+        private string renameText;
+
         /// <summary>Until when the delete button asks for a second click.</summary>
         private float confirmDeleteUntil = float.NegativeInfinity;
 
@@ -38,8 +41,10 @@ namespace PuckMusicPlayer.Player.UI
         {
             bool any = renaming || addToPlaylistSongId != null || editingDropSongId != null || Time.realtimeSinceStartup < confirmDeleteUntil;
             renaming = false;
+            renameText = null;
             addToPlaylistSongId = null;
             editingDropSongId = null;
+            dropText = null;
             confirmDeleteUntil = float.NegativeInfinity;
             if (any)
             {
@@ -59,10 +64,28 @@ namespace PuckMusicPlayer.Player.UI
             }
             sidebar.Clear();
 
+            // Add songs and Settings sit at the top, like Home and Search in Spotify, so a long list of
+            // playlists can never push them out of the window.
+            VisualElement pages = Ui.Column();
+            pages.style.flexShrink = 0;
+            pages.style.marginTop = 4;
+            pages.Add(NavItem(IconKind.Folder, "Add songs", null, page == Page.AddSongs, false, () => ShowPage(Page.AddSongs)));
+            pages.Add(NavItem(IconKind.Settings, "Settings", null, page == Page.Settings, false, () => ShowPage(Page.Settings)));
+            sidebar.Add(pages);
+
+            VisualElement divider = new VisualElement();
+            divider.style.height = 1;
+            divider.style.flexShrink = 0;
+            divider.style.marginTop = 8;
+            divider.style.marginBottom = 10;
+            divider.style.backgroundColor = new Color(1f, 1f, 1f, 0.08f);
+            sidebar.Add(divider);
+
             sidebar.Add(SidebarHeading("Your library"));
             ScrollView list = new ScrollView(ScrollViewMode.Vertical);
             list.style.flexGrow = 1;
             list.style.flexShrink = 1;
+            list.style.minHeight = 0;
             list.horizontalScrollerVisibility = ScrollerVisibility.Hidden;
             sidebar.Add(list);
 
@@ -76,15 +99,6 @@ namespace PuckMusicPlayer.Player.UI
             RenderSidebarExtras(list);
             Vector2 offset = sidebarScroll;
             list.schedule.Execute(() => list.scrollOffset = offset);
-
-            VisualElement divider = new VisualElement();
-            divider.style.height = 1;
-            divider.style.marginTop = 8;
-            divider.style.marginBottom = 8;
-            divider.style.backgroundColor = new Color(1f, 1f, 1f, 0.08f);
-            sidebar.Add(divider);
-            sidebar.Add(NavItem(IconKind.Folder, "Add songs", null, page == Page.AddSongs, false, () => ShowPage(Page.AddSongs)));
-            sidebar.Add(NavItem(IconKind.Settings, "Settings", null, page == Page.Settings, false, () => ShowPage(Page.Settings)));
         }
 
         private static Label SidebarHeading(string text)
@@ -93,6 +107,7 @@ namespace PuckMusicPlayer.Player.UI
             label.style.marginLeft = 8;
             label.style.marginTop = 4;
             label.style.marginBottom = 6;
+            label.style.flexShrink = 0;
             return label;
         }
 
@@ -110,6 +125,7 @@ namespace PuckMusicPlayer.Player.UI
             VisualElement item = Ui.Row();
             Ui.SetPadding(item.style, 7f);
             item.style.marginBottom = 2;
+            item.style.flexShrink = 0;
             Ui.SetRadius(item.style, 6f);
             Color normal = selected ? new Color(1f, 1f, 1f, 0.12f) : Color.clear;
             item.style.backgroundColor = normal;
@@ -222,7 +238,10 @@ namespace PuckMusicPlayer.Player.UI
                 VisualElement renameRow = Ui.Row();
                 renameField = Ui.TextField("Playlist name");
                 renameField.name = RenameFieldName;
-                renameField.value = playlist.Name;
+                renameField.value = renameText ?? playlist.Name;
+                // Select the whole name when the box opens, but not on a redraw after you've started typing.
+                renameField.selectAllOnFocus = renameText == null;
+                renameField.RegisterValueChangedCallback(e => renameText = e.newValue);
                 renameField.RegisterCallback<KeyDownEvent>(e =>
                 {
                     if (e.keyCode == KeyCode.Return || e.keyCode == KeyCode.KeypadEnter)
@@ -538,10 +557,14 @@ namespace PuckMusicPlayer.Player.UI
             {
                 return;
             }
+            // Leave any hotkey capture or other edit behind, so the name you type doesn't land there.
+            EndRebind();
+            CancelInlineEdits();
             viewedPlaylist = playlist.Name;
             page = Page.Playlist;
             addingSongs = false;
             renaming = true; // Name it straight away.
+            renameText = null;
             playlistMessage = null;
             MarkDirty();
         }
@@ -561,6 +584,7 @@ namespace PuckMusicPlayer.Player.UI
         private void StartRename()
         {
             renaming = true;
+            renameText = null;
             playlistMessage = null;
             MarkDirty();
         }
@@ -568,6 +592,7 @@ namespace PuckMusicPlayer.Player.UI
         private void CancelRename()
         {
             renaming = false;
+            renameText = null;
             MarkDirty();
         }
 
@@ -588,6 +613,7 @@ namespace PuckMusicPlayer.Player.UI
             controller.RenamePlaylist(playlist, name);
             viewedPlaylist = playlist.Name;
             renaming = false;
+            renameText = null;
             ShowPlaylistMessage(null, false);
         }
 

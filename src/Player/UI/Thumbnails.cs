@@ -12,12 +12,18 @@ namespace PuckMusicPlayer.Player.UI
     internal static class Thumbnails
     {
         private const int Size = 96;
-        private const int MaxCached = 400;
+        private const int MaxCached = 1500;
+        private const float RetryFailedSeconds = 15f;
         private const int LoadsPerFrame = 2;
 
-        private static readonly Dictionary<string, Texture2D> cache = new Dictionary<string, Texture2D>(StringComparer.OrdinalIgnoreCase);
+        private static readonly Dictionary<string, (Texture2D Texture, LinkedListNode<string> Node)> cache =
+            new Dictionary<string, (Texture2D, LinkedListNode<string>)>(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>Cached paths, most recently used first.</summary>
         private static readonly LinkedList<string> recent = new LinkedList<string>();
-        private static readonly HashSet<string> failed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>Covers that couldn't be read, and when. They are tried again later: the file may still have been being written.</summary>
+        private static readonly Dictionary<string, float> failed = new Dictionary<string, float>(StringComparer.OrdinalIgnoreCase);
         private static readonly Queue<string> pending = new Queue<string>();
         private static readonly HashSet<string> queued = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
@@ -25,13 +31,23 @@ namespace PuckMusicPlayer.Player.UI
         public static Texture2D Get(Song song)
         {
             string path = song?.CoverFilePath;
-            if (string.IsNullOrEmpty(path) || failed.Contains(path))
+            if (string.IsNullOrEmpty(path))
             {
                 return null;
             }
-            if (cache.TryGetValue(path, out Texture2D texture) && texture != null)
+            if (failed.TryGetValue(path, out float failedAt))
             {
-                return texture;
+                if (Time.realtimeSinceStartup - failedAt < RetryFailedSeconds)
+                {
+                    return null;
+                }
+                failed.Remove(path);
+            }
+            if (cache.TryGetValue(path, out var entry) && entry.Texture != null)
+            {
+                recent.Remove(entry.Node);
+                recent.AddFirst(entry.Node);
+                return entry.Texture;
             }
             if (queued.Add(path))
             {
@@ -51,7 +67,7 @@ namespace PuckMusicPlayer.Player.UI
                 Texture2D thumbnail = Make(path);
                 if (thumbnail == null)
                 {
-                    failed.Add(path);
+                    failed[path] = Time.realtimeSinceStartup;
                     continue;
                 }
                 Store(path, thumbnail);
@@ -62,11 +78,11 @@ namespace PuckMusicPlayer.Player.UI
 
         public static void Clear()
         {
-            foreach (Texture2D texture in cache.Values)
+            foreach (var entry in cache.Values)
             {
-                if (texture != null)
+                if (entry.Texture != null)
                 {
-                    UnityEngine.Object.Destroy(texture);
+                    UnityEngine.Object.Destroy(entry.Texture);
                 }
             }
             cache.Clear();
@@ -78,16 +94,21 @@ namespace PuckMusicPlayer.Player.UI
 
         private static void Store(string path, Texture2D thumbnail)
         {
-            cache[path] = thumbnail;
-            recent.AddFirst(path);
+            if (cache.TryGetValue(path, out var existing))
+            {
+                recent.Remove(existing.Node);
+                UnityEngine.Object.Destroy(existing.Texture);
+            }
+            cache[path] = (thumbnail, recent.AddFirst(path));
+            // Drop the least recently used. The cap is well above any list on screen, so a shown cover isn't dropped.
             while (cache.Count > MaxCached && recent.Last != null)
             {
                 string oldest = recent.Last.Value;
                 recent.RemoveLast();
-                if (cache.TryGetValue(oldest, out Texture2D old) && oldest != path)
+                if (cache.TryGetValue(oldest, out var old))
                 {
                     cache.Remove(oldest);
-                    UnityEngine.Object.Destroy(old);
+                    UnityEngine.Object.Destroy(old.Texture);
                 }
             }
         }
@@ -121,7 +142,10 @@ namespace PuckMusicPlayer.Player.UI
                     return null;
                 }
                 target = RenderTexture.GetTemporary(Size, Size, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
-                Graphics.Blit(full, target);
+                // Crop the middle square first, so a wide or tall cover isn't squashed into the square thumbnail.
+                float side = Mathf.Min(full.width, full.height);
+                Vector2 scale = new Vector2(side / full.width, side / full.height);
+                Graphics.Blit(full, target, scale, new Vector2((1f - scale.x) / 2f, (1f - scale.y) / 2f));
                 RenderTexture.active = target;
                 Texture2D thumbnail = new Texture2D(Size, Size, TextureFormat.RGBA32, false);
                 thumbnail.ReadPixels(new Rect(0, 0, Size, Size), 0, 0);

@@ -107,21 +107,20 @@ namespace PuckMusicPlayer.Player.UI
 
         public void Toggle()
         {
-            isOpen = !isOpen;
             if (isOpen)
             {
-                MarkDirty();
+                Close();
+                return;
             }
-            else
-            {
-                EndRebind();
-            }
+            isOpen = true;
+            MarkDirty();
         }
 
         public void Close()
         {
             isOpen = false;
             EndRebind();
+            CancelInlineEdits();
         }
 
         /// <summary>True when the listener is typing in a text field anywhere in the game's UI (chat included).</summary>
@@ -152,6 +151,10 @@ namespace PuckMusicPlayer.Player.UI
 
         protected override bool HandleCancel()
         {
+            if (!isOpen)
+            {
+                return false;
+            }
             if (IsRebinding)
             {
                 EndRebind();
@@ -161,12 +164,8 @@ namespace PuckMusicPlayer.Player.UI
             {
                 return true;
             }
-            if (isOpen)
-            {
-                Close();
-                return true;
-            }
-            return false;
+            Close();
+            return true;
         }
 
         private void ShowPage(Page value)
@@ -197,6 +196,9 @@ namespace PuckMusicPlayer.Player.UI
             window = Ui.Column();
             window.style.width = 980;
             window.style.height = 640;
+            // On small screens or with large UI scaling, shrink to fit instead of running off the screen.
+            window.style.maxWidth = Length.Percent(96);
+            window.style.maxHeight = Length.Percent(92);
             window.style.backgroundColor = Ui.WindowColor;
             window.style.overflow = Overflow.Hidden;
             Ui.SetRadius(window.style, 12f);
@@ -205,6 +207,7 @@ namespace PuckMusicPlayer.Player.UI
 
             // Header: title, whose music is playing, close.
             VisualElement header = Ui.Row();
+            header.style.flexShrink = 0;
             header.style.paddingLeft = 16;
             header.style.paddingRight = 10;
             header.style.paddingTop = 10;
@@ -407,7 +410,11 @@ namespace PuckMusicPlayer.Player.UI
             if (!string.IsNullOrEmpty(focusedName))
             {
                 TextField again = content.Q<TextField>(focusedName);
-                again?.schedule.Execute(() => again.Focus());
+                if (again != null)
+                {
+                    again.selectAllOnFocus = false;
+                    again.schedule.Execute(() => again.Focus());
+                }
             }
             RenderNowPlaying();
         }
@@ -486,6 +493,7 @@ namespace PuckMusicPlayer.Player.UI
         // ---------------------------------------------------------------- Live parts
 
         private bool shownPlaying;
+        private Song shownSong;
 
         private void Update()
         {
@@ -496,10 +504,12 @@ namespace PuckMusicPlayer.Player.UI
             PollRebind();
             PollDropDetection();
             FillWaitingCovers();
-            if (controller.IsPlaying != shownPlaying)
+            if (controller.IsPlaying != shownPlaying || controller.NowPlaying != shownSong)
             {
-                // Swap the play and pause icons.
+                // Swap the play and pause icons, and the link and highlighted row for a new song.
+                // Server music changes songs without raising Changed, so watch for it here.
                 shownPlaying = controller.IsPlaying;
+                shownSong = controller.NowPlaying;
                 MarkDirty();
             }
             RenderNowPlaying();
