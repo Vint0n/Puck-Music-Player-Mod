@@ -158,7 +158,8 @@ namespace PuckMusicPlayer.Player.Core
     /// <summary>Player keys, as names of Unity Input System keys (UnityEngine.InputSystem.Key).</summary>
     public class HotkeySettings
     {
-        public string TogglePanel { get; set; } = "F6";
+        /// <summary>Unset by default: the Music button in the main and Esc menus opens the player.</summary>
+        public string TogglePanel { get; set; } = string.Empty;
         public string Previous { get; set; } = "F7";
         public string PlayPause { get; set; } = "F8";
         public string Next { get; set; } = "F9";
@@ -168,6 +169,11 @@ namespace PuckMusicPlayer.Player.Core
     public class PlayerSettings
     {
         public const string BuiltInPlaylistName = "All songs";
+
+        private const int CurrentVersion = 2;
+
+        /// <summary>Which version of the defaults the file was saved with, for one-time changes to them. 0 for files from before it existed.</summary>
+        public int SettingsVersion { get; set; }
 
         [JsonConverter(typeof(StringEnumConverter))]
         public MusicSource Source { get; set; } = MusicSource.MyMusic;
@@ -227,6 +233,12 @@ namespace PuckMusicPlayer.Player.Core
             Hotkeys = Hotkeys ?? new HotkeySettings();
             MiniPlayer = MiniPlayer ?? new MiniPlayerSettings();
             MiniPlayer.Normalize();
+            if (SettingsVersion < 2 && Hotkeys.TogglePanel == "F6")
+            {
+                // F6 was the default way to open the player before the menus had a Music button.
+                Hotkeys.TogglePanel = string.Empty;
+            }
+            SettingsVersion = CurrentVersion;
             Theme = Theme ?? new ThemeSettings();
             Theme.Normalize();
             if (string.IsNullOrEmpty(ActivePlaylist))

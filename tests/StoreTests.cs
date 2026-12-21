@@ -86,7 +86,20 @@ public class StoreTests
         Assert.Equal(LoopMode.One, loaded.Loop);
         Assert.Equal(ContextPreset.GoalsOnly, loaded.PlayWhen.MatchingPreset());
         Assert.Equal("N", loaded.Hotkeys.Next);
-        Assert.Equal("F6", loaded.Hotkeys.TogglePanel);
+        Assert.Equal(string.Empty, loaded.Hotkeys.TogglePanel);
+    }
+
+    [Fact]
+    public void OldDefaultF6IsClearedOnceButAChosenF6Stays()
+    {
+        string path = Path.Combine(TempFolder(), "settings.json");
+        File.WriteAllText(path, "{ \"hotkeys\": { \"togglePanel\": \"F6\", \"next\": \"F9\" } }");
+        PlayerSettings old = PlayerSettings.Load(path, null);
+        Assert.Equal(string.Empty, old.Hotkeys.TogglePanel);
+
+        old.Hotkeys.TogglePanel = "F6";
+        old.Save(path);
+        Assert.Equal("F6", PlayerSettings.Load(path, null).Hotkeys.TogglePanel);
     }
 
     [Fact]
