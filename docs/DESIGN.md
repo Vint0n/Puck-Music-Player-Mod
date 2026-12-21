@@ -167,6 +167,20 @@ Presets: **Always** (everything on), **Vanilla** (everything but *During play*),
 - Saved as JSON in `Puck/MusicPlayer/` (`settings.json`, `playlists.json`).
 - An in-game panel built with Unity UI Toolkit (the game's UI framework), plus rebindable hotkeys.
 
+### 5. Volume controls (`src/Player/Audio/`)
+`SoundSystem` puts a `MusicEffects` filter (OnAudioFilterRead) on every AudioSource in Puck's
+`MusicOutput`, through a postfix on `MusicOutput.RebuildSourceLists`, so the arena speakers and dry
+mode both get it. Each frame the main thread publishes one immutable `SoundSnapshot` (an
+`EqualizerCurve` and a linear gain) that the filters read on the audio thread; each source keeps
+its own filter memory and ramps gain changes over ~45 ms.
+
+- Loudness is BS.1770 integrated loudness with gating (`LoudnessMeter`), checked against EBU 3341
+  and ffmpeg's ebur128 (Pump It: -8.19 here vs -8.2 LUFS). The importer measures it in the same
+  decode as the drop; other songs are measured on a lowest-priority thread, the playing song first.
+- Gain = target - loudness, capped at 1 dB below the song's peak for Quiet and Normal. Loud
+  ignores the peak and relies on the soft limiter (identity below 0.89, tanh above).
+- The equalizer is six RBJ peaking filters (Q 0.9). The graph draws the real response.
+
 ## Caveats
 - **Hosting:** if a player hosts a server, their imported songs are in their `Puck/Music`, so the
   server can pick them for everyone. Players who don't have those songs hear nothing for that song.

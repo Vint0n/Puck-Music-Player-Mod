@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using HarmonyLib;
 using PuckMusicPlayer.Player;
+using PuckMusicPlayer.Player.Audio;
 using PuckMusicPlayer.Import;
 
 namespace PuckMusicPlayer
@@ -35,6 +36,7 @@ namespace PuckMusicPlayer
                     return false;
                 }
                 StartImporter();
+                StartSound();
                 Log.Info("Enabled");
                 return true;
             }
@@ -62,11 +64,26 @@ namespace PuckMusicPlayer
             }
         }
 
+        /// <summary>Normalisation and the equalizer are optional too.</summary>
+        private static void StartSound()
+        {
+            try
+            {
+                SoundSystem.Start();
+            }
+            catch (Exception e)
+            {
+                Log.Exception("Could not start volume normalisation and the equalizer", e);
+                try { SoundSystem.Stop(); } catch { }
+            }
+        }
+
         public bool OnDisable()
         {
             try
             {
                 // Hand the music back to the game before the patches go.
+                try { SoundSystem.Stop(); } catch (Exception e) { Log.Exception("Could not stop the sound effects", e); }
                 PlayerModule.Disable();
                 importService?.Dispose();
                 importService = null;
