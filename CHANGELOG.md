@@ -6,6 +6,13 @@ All notable changes to Puck Music Player. Versions follow `MAJOR.MINOR.PATCH`
 ## Unreleased
 
 ### Added
+- A queue like Spotify's: Add to queue on any song, a Queue page with drag to reorder, and the shuffled order shown.
+  In a Jam the queue is shared, and anyone can reorder it.
+- Jam: listen to one shared queue with other players who have the mod, in sync. Anyone can add songs (missing ones are
+  copied from whoever added them), remove them, and play, pause, skip or seek for everyone.
+- Sharing playlists and songs with other players who have the mod: send straight to a player in your
+  server or a Steam friend in Puck over Steam's peer-to-peer networking. Only missing songs are sent, and
+  nothing arrives without the receiver accepting.
 - Song importer: drop `.mp3` or `.ogg` files into `Puck/MusicPlayer/Import/` and they become Puck
   song folders, with name, artist and album art from the file's tags.
 - Automatic drop detection for imported songs (the song's biggest build-up-and-drop).

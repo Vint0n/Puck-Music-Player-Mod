@@ -167,7 +167,48 @@ Presets: **Always** (everything on), **Vanilla** (everything but *During play*),
 - Saved as JSON in `Puck/MusicPlayer/` (`settings.json`, `playlists.json`).
 - An in-game panel built with Unity UI Toolkit (the game's UI framework), plus rebindable hotkeys.
 
-### 5. Volume controls (`src/Player/Audio/`)
+### Queue (`PlayQueue`)
+The play order has two parts: *Next in queue* (songs added with Add to queue, played first, in the order added) and
+the playlist's order from the current song on (shuffled when shuffle is on; each loop is a new shuffle). Both can be
+reordered and trimmed from the Queue page. A queued song playing doesn't move the playlist's position, so the
+playlist carries on where it was; Previous from a queued song goes back to the playlist's song.
+
+### 5. Sharing (`src/Share/`)
+Playlists are sent straight to another player (below). A shared song is found in the listener's library by folder
+name, else by artist and title with case, accents and punctuation ignored (`SongKey`, `LibraryMatcher`). Songs the
+listener chose not to get go in `share.json` (`PendingSongs`) and join the playlist when a matching song turns up.
+
+- **Direct send** (`ShareProtocol`, `SteamShareTransport`): Steam's `ISteamNetworkingMessages`, relayed by Steam, on
+  the mod's own channel. Puck's game traffic uses Unity Transport, not this API, and the game server is not involved,
+  so it works on vanilla servers and between friends in the menus.
+  1. Every 10 s the mod says `Hello` to players in the server and Steam friends playing Puck. Those who answer have the mod.
+  2. `Offer`: the playlist with each song's json fields and audio size. The receiver's panel shows it, with how many
+     songs are new to them.
+  3. `Accept` lists the songs wanted (empty: just the playlist), or `Decline`. Nothing is sent before that.
+  4. Per song: `FileStart` (json, cover, then audio) and 64 KB `Chunk`s, reliable and in order. Each file is checked
+     against the size offered and caps (200 MB audio, 64 KB json, 16 MB cover); file names are fixed by the receiver.
+     A song is built in `.share-staging/` and moved into `Puck/Music` when complete. `Done` ends it; then the playlist is made.
+  Offers expire after 3 minutes and a stalled transfer fails after 45 s. Steam sessions are accepted only from
+  friends and players in the same server (settings: off, or friends only). Steam's default 256 KB/s send cap is
+  raised to 4 MB/s, which is safe because Puck doesn't use these sockets.
+#### Jam (`JamSession`, `ShareService.Jam.cs`)
+Players with the mod listen to one queue in sync. It rides on the same Steam messages (type bytes 100 and up).
+- The **host** is the authority. Members send `Join`, `Add`, `Remove`, `Control` (play/pause, next, previous, seek,
+  play entry) and a `Keepalive` every 5 s. The host applies them and broadcasts a `Snapshot` (members and queue) on
+  every change and `Playback` (entry, position, playing) on every song or play change and every 2 s.
+  Silent members are dropped after 30 s; members give up on a silent host after 15 s.
+- The shared queue replaces the active playlist while the Jam runs (`MusicController.SetJamSongs`), so the mini
+  player and hotkeys work on it, and the Queue page shows it. Add to queue becomes `Add`, dragging becomes `Move`.
+  Picking a song plays it for everyone if it's queued, and queues it if not; local shuffle is off during a Jam.
+- Each queue entry records who added it. A member without the song sends `Fetch` to that player, who offers it with
+  the share protocol's Jam flag; Jam offers from members are accepted without asking and make no playlist.
+- Members follow the host: `MusicController.PlayAt` starts the song at the host's position plus half the Steam ping
+  and the time since the message arrived. After that they're only re-seeked when more than 1 s off, with 3 s to
+  settle after each seek. Their buttons go to the host through `MusicController.Remote`.
+- `MusicController.JamActive` makes music play in every context, even with Server music selected, and skips the goal
+  drop jump, which would pull one player out of step.
+
+### 6. Volume controls (`src/Player/Audio/`)
 `SoundSystem` puts a `MusicEffects` filter (OnAudioFilterRead) on every AudioSource in Puck's
 `MusicOutput`, through a postfix on `MusicOutput.RebuildSourceLists`, so the arena speakers and dry
 mode both get it. Each frame the main thread publishes one immutable `SoundSnapshot` (an

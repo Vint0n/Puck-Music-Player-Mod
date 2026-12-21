@@ -65,6 +65,37 @@ Press **F6** in game (or in the menus) to open the player panel. The other defau
 
 Settings and playlists are saved in `Puck/MusicPlayer/settings.json` and `playlists.json`.
 
+## The queue
+
+**Add to queue** on any song puts it in *Next in queue*: those songs play next, before the rest of the playlist. The
+**Queue** page (sidebar, or the queue button by the volume) shows what's playing, your queued songs, and what's next
+from the playlist, in play order. Drag songs by their handle to reorder, or remove them. With shuffle on, the playlist
+part is the shuffled order, and it's shuffled again every time the playlist starts over.
+
+## Sharing playlists
+
+Open a playlist and press the **Share** button in its header to send it to another player with the mod:
+
+- **Send to a player:** players with the mod in your server, and Steam friends playing Puck with the mod, are listed.
+  Click **Send** and they get an offer at the top of their player panel (and a line in chat). They choose to get the
+  songs they're missing, just the playlist, or nothing (the playlist's cover comes either way). Songs go straight between you over Steam's own networking,
+  not through the game server, and only the songs they don't have are sent.
+
+### Jam
+
+A Jam is listening together, like Spotify's Jam. Click **Jam** in the sidebar, then **Start a Jam**, and invite players
+from the list (the same people as for sending). They get an invite in chat and on their panel.
+
+- The Jam has one shared queue, on the **Queue** page. **Add to queue** on any song queues it for everyone; anyone can
+  drag songs to reorder or remove them. Anyone who doesn't have a queued song gets it from whoever added it.
+- Everyone hears the same song at the same spot. The host's player is the clock, and everyone else follows it.
+  Play, pause, skip and seek from anyone apply to everyone.
+- During a Jam, music plays wherever you are in the game (your "When to play" setting is set aside), and goals don't
+  jump to the drop. Leaving, or the host ending it, puts your music back as it was.
+
+In **Settings → Sharing** you can turn off offers from other players, or only accept them from Steam friends.
+Only share music you're allowed to share.
+
 ## Building
 
 1. Install the [.NET SDK](https://dotnet.microsoft.com/download) (8.0 or newer).
