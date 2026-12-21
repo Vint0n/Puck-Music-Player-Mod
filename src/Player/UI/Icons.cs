@@ -28,6 +28,10 @@ namespace PuckMusicPlayer.Player.UI
         Keyboard,
         Share,
         Download,
+        Volume,
+        VolumeLow,
+        VolumeMute,
+        Image,
     }
 
     /// <summary>
@@ -368,6 +372,36 @@ namespace PuckMusicPlayer.Player.UI
                     p.Stroke();
                     Lines(p, P(12, 3), P(12, 14));
                     Arrowhead(p, P(12, 3), P(8.5f, 6.5f), P(15.5f, 6.5f));
+                    break;
+
+                case IconKind.Volume:
+                case IconKind.VolumeLow:
+                case IconKind.VolumeMute:
+                    // A speaker, with sound waves or a cross.
+                    Polygon(p, P(3, 9.5f), P(7, 9.5f), P(12, 5), P(12, 19), P(7, 14.5f), P(3, 14.5f));
+                    if (kind == IconKind.VolumeMute)
+                    {
+                        Lines(p, P(16, 9.5f), P(21, 14.5f), P(21, 9.5f), P(16, 14.5f));
+                        break;
+                    }
+                    p.BeginPath();
+                    p.Arc(P(12, 12), 4f * scale, Angle.Degrees(-50f), Angle.Degrees(50f));
+                    p.Stroke();
+                    if (kind == IconKind.Volume)
+                    {
+                        p.BeginPath();
+                        p.Arc(P(12, 12), 8f * scale, Angle.Degrees(-50f), Angle.Degrees(50f));
+                        p.Stroke();
+                    }
+                    break;
+
+                case IconKind.Image:
+                    // A picture: a frame with a sun and hills.
+                    RoundRect(p, P(3, 4), P(21, 20), 2f * scale, false);
+                    p.BeginPath();
+                    p.Arc(P(8.5f, 9.5f), 1.8f * scale, Angle.Degrees(0f), Angle.Degrees(360f));
+                    p.Fill();
+                    Polyline(p, P(4, 18), P(10, 12), P(14, 16), P(16.5f, 13.5f), P(20, 17));
                     break;
 
                 case IconKind.Download:

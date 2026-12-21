@@ -1,4 +1,5 @@
 using System;
+using PuckMusicPlayer.Player.Core;
 using PuckMusicPlayer.Player.Game;
 using PuckMusicPlayer.Player.UI;
 
@@ -24,6 +25,7 @@ namespace PuckMusicPlayer.Player
             }
             try
             {
+                PlaylistCovers.Folder = System.IO.Path.Combine(Folder, "Covers");
                 controller = MusicController.Create(Folder);
                 PlayerPanel panel = PlayerPanel.Create(controller.gameObject, controller);
                 MiniPlayer.Create(controller.gameObject, controller, panel);

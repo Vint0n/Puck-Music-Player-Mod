@@ -30,7 +30,12 @@ namespace PuckMusicPlayer.Player.UI
         /// <summary>The song's thumbnail, or null while it loads (or if it has no cover).</summary>
         public static Texture2D Get(Song song)
         {
-            string path = song?.CoverFilePath;
+            return Get(song?.CoverFilePath);
+        }
+
+        /// <summary>The thumbnail of any image file, such as a playlist cover, or null while it loads.</summary>
+        public static Texture2D Get(string path)
+        {
             if (string.IsNullOrEmpty(path))
             {
                 return null;
@@ -74,6 +79,17 @@ namespace PuckMusicPlayer.Player.UI
                 made = true;
             }
             return made;
+        }
+
+        /// <summary>Forgets one image, so it is read again (its file was replaced).</summary>
+        public static void Forget(string path)
+        {
+            if (!string.IsNullOrEmpty(path) && cache.TryGetValue(path, out var entry))
+            {
+                recent.Remove(entry.Node);
+                cache.Remove(path);
+                UnityEngine.Object.Destroy(entry.Texture);
+            }
         }
 
         public static void Clear()

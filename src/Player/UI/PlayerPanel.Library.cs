@@ -39,9 +39,11 @@ namespace PuckMusicPlayer.Player.UI
         /// <summary>Closes rename, delete confirmation and pickers. Returns true if one was open (Escape closes these first).</summary>
         private bool CancelInlineEdits()
         {
-            bool any = renaming || addToPlaylistSongId != null || editingDropSongId != null || Time.realtimeSinceStartup < confirmDeleteUntil;
+            bool any = renaming || pickingCover || addToPlaylistSongId != null || editingDropSongId != null || Time.realtimeSinceStartup < confirmDeleteUntil;
             renaming = false;
             renameText = null;
+            pickingCover = false;
+            coverMessage = null;
             addToPlaylistSongId = null;
             editingDropSongId = null;
             dropText = null;
@@ -90,10 +92,10 @@ namespace PuckMusicPlayer.Player.UI
             sidebar.Add(list);
 
             string active = controller.Settings.ActivePlaylist;
-            list.Add(PlaylistNavItem(PlayerSettings.BuiltInPlaylistName, controller.LibrarySongs().Count, active));
+            list.Add(PlaylistNavItem(PlayerSettings.BuiltInPlaylistName, null, controller.LibrarySongs().Count, active));
             foreach (Playlist playlist in controller.Playlists.Playlists)
             {
-                list.Add(PlaylistNavItem(playlist.Name, playlist.Songs.Count, active));
+                list.Add(PlaylistNavItem(playlist.Name, playlist, playlist.Songs.Count, active));
             }
             list.Add(NavItem(IconKind.Plus, "New playlist", null, false, false, CreatePlaylist));
             RenderSidebarExtras(list);
@@ -111,12 +113,22 @@ namespace PuckMusicPlayer.Player.UI
             return label;
         }
 
-        private VisualElement PlaylistNavItem(string name, int songCount, string activePlaylist)
+        private VisualElement PlaylistNavItem(string name, Playlist playlist, int songCount, string activePlaylist)
         {
             bool selected = page == Page.Playlist && string.Equals(name, viewedPlaylist ?? activePlaylist, StringComparison.OrdinalIgnoreCase);
             bool playing = string.Equals(name, activePlaylist, StringComparison.OrdinalIgnoreCase) && controller.Settings.Source == MusicSource.MyMusic;
-            IconKind icon = PlaylistStore.IsBuiltIn(name) ? IconKind.Music : IconKind.Menu;
-            return NavItem(icon, name, songCount == 1 ? "1 song" : songCount + " songs", selected, playing, () => OpenPlaylist(name));
+            VisualElement item = NavItem(IconKind.Music, name, songCount == 1 ? "1 song" : songCount + " songs", selected, playing, () => OpenPlaylist(name));
+            if (playlist != null)
+            {
+                // A small cover in place of the icon, like Spotify's library.
+                VisualElement box = CoverBox(32, out Icons.IconElement placeholder);
+                box.style.marginLeft = -4;
+                box.style.marginRight = -4;
+                SetThumbnail(box, placeholder, PlaylistCoverPath(playlist, playlist.Songs));
+                item.RemoveAt(0);
+                item.Insert(0, box);
+            }
+            return item;
         }
 
         /// <summary>A sidebar entry: icon, name, an optional detail line. <paramref name="playing"/> paints the name in the accent color.</summary>
@@ -186,6 +198,11 @@ namespace PuckMusicPlayer.Player.UI
             songs.contentContainer.style.paddingRight = 12;
             songs.contentContainer.style.paddingBottom = 12;
             content.Add(songs);
+            if (pickingCover && playlist != null)
+            {
+                // At the top of the list, so a lot of covers scroll with the songs instead of crowding them out.
+                songs.Add(CoverPicker(playlist, ids));
+            }
 
             if (addingSongs && playlist != null)
             {
@@ -224,8 +241,15 @@ namespace PuckMusicPlayer.Player.UI
 
             VisualElement top = Ui.Row();
             VisualElement art = CoverBox(84, out Icons.IconElement placeholder);
-            Song first = ids.Count > 0 ? controller.FindSong(ids[0]) : null;
-            SetThumbnail(art, placeholder, first);
+            SetThumbnail(art, placeholder, PlaylistCoverPath(playlist, ids));
+            if (playlist != null)
+            {
+                // Click the cover to change it, like Spotify.
+                art.pickingMode = PickingMode.Position;
+                art.tooltip = "Change the cover";
+                Ui.AttachHint(art);
+                art.RegisterCallback<ClickEvent>(_ => Ui.Safe(ToggleCoverPicker));
+            }
             top.Add(art);
 
             VisualElement text = Ui.Column();
@@ -289,6 +313,7 @@ namespace PuckMusicPlayer.Player.UI
                 add.style.marginLeft = 12;
                 actions.Add(add);
                 actions.Add(Icons.Button(IconKind.Edit, StartRename, "Rename", 34));
+                actions.Add(Icons.Button(IconKind.Image, ToggleCoverPicker, "Change the cover", 34, active: pickingCover));
                 bool confirming = Time.realtimeSinceStartup < confirmDeleteUntil;
                 if (confirming)
                 {
@@ -486,17 +511,23 @@ namespace PuckMusicPlayer.Player.UI
         // ---------------------------------------------------------------- Covers
 
         /// <summary>Cover boxes still waiting for their thumbnail; filled in place as thumbnails load.</summary>
-        private readonly List<(VisualElement Box, Icons.IconElement Placeholder, Song Song)> waitingCovers =
-            new List<(VisualElement, Icons.IconElement, Song)>();
+        private readonly List<(VisualElement Box, Icons.IconElement Placeholder, string Path)> waitingCovers =
+            new List<(VisualElement, Icons.IconElement, string)>();
 
         private void SetThumbnail(VisualElement box, Icons.IconElement placeholder, Song song)
         {
-            Texture2D thumbnail = Thumbnails.Get(song);
+            SetThumbnail(box, placeholder, song != null && song.HasCoverFile ? song.CoverFilePath : null);
+        }
+
+        /// <summary>Shows an image file's thumbnail in a cover box, now if it's loaded or in a moment if not.</summary>
+        private void SetThumbnail(VisualElement box, Icons.IconElement placeholder, string path)
+        {
+            Texture2D thumbnail = Thumbnails.Get(path);
             box.style.backgroundImage = thumbnail != null ? new StyleBackground(thumbnail) : new StyleBackground(StyleKeyword.None);
             placeholder.style.display = thumbnail != null ? DisplayStyle.None : DisplayStyle.Flex;
-            if (thumbnail == null && song != null && song.HasCoverFile)
+            if (thumbnail == null && !string.IsNullOrEmpty(path))
             {
-                waitingCovers.Add((box, placeholder, song));
+                waitingCovers.Add((box, placeholder, path));
             }
         }
 
@@ -509,7 +540,7 @@ namespace PuckMusicPlayer.Player.UI
             }
             waitingCovers.RemoveAll(entry =>
             {
-                Texture2D thumbnail = Thumbnails.Get(entry.Song);
+                Texture2D thumbnail = Thumbnails.Get(entry.Path);
                 if (thumbnail == null)
                 {
                     return entry.Box.panel == null; // Drop boxes that are no longer shown.

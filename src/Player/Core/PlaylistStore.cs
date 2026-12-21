@@ -11,6 +11,12 @@ namespace PuckMusicPlayer.Player.Core
         public string Name { get; set; }
 
         public List<string> Songs { get; set; } = new List<string>();
+
+        /// <summary>The song whose cover is the playlist's cover, by id. Null for the first song's.</summary>
+        public string CoverSong { get; set; }
+
+        /// <summary>An image chosen for the cover: a file name in the Covers folder (see <see cref="PlaylistCovers"/>). Wins over <see cref="CoverSong"/>.</summary>
+        public string CoverImage { get; set; }
     }
 
     /// <summary>
@@ -119,6 +125,51 @@ namespace PuckMusicPlayer.Player.Core
             return true;
         }
 
+        /// <summary>Uses a song's cover as the playlist's cover. The song doesn't have to be in the playlist.</summary>
+        public bool SetCoverSong(Playlist playlist, string songId)
+        {
+            if (playlist == null || string.IsNullOrEmpty(songId))
+            {
+                return false;
+            }
+            playlist.CoverSong = songId;
+            playlist.CoverImage = null;
+            OnChanged();
+            return true;
+        }
+
+        /// <summary>Uses an image from the Covers folder, by file name, as the playlist's cover.</summary>
+        public bool SetCoverImage(Playlist playlist, string fileName)
+        {
+            if (playlist == null || !PlaylistCovers.IsValidFileName(fileName))
+            {
+                return false;
+            }
+            playlist.CoverImage = fileName;
+            playlist.CoverSong = null;
+            OnChanged();
+            return true;
+        }
+
+        /// <summary>Goes back to the first song's cover.</summary>
+        public bool ClearCover(Playlist playlist)
+        {
+            if (playlist == null || (playlist.CoverSong == null && playlist.CoverImage == null))
+            {
+                return false;
+            }
+            playlist.CoverSong = null;
+            playlist.CoverImage = null;
+            OnChanged();
+            return true;
+        }
+
+        /// <summary>True if any playlist uses this image, so it isn't deleted while in use.</summary>
+        public bool IsCoverImageUsed(string fileName)
+        {
+            return playlists.Exists(p => string.Equals(p.CoverImage, fileName, StringComparison.OrdinalIgnoreCase));
+        }
+
         /// <summary>Moves a song up (negative) or down (positive) in the playlist.</summary>
         public bool MoveSong(Playlist playlist, string songId, int offset)
         {
@@ -186,7 +237,13 @@ namespace PuckMusicPlayer.Player.Core
                     songs.Add(id);
                 }
             }
-            playlists.Add(new Playlist { Name = name, Songs = songs });
+            playlists.Add(new Playlist
+            {
+                Name = name,
+                Songs = songs,
+                CoverSong = string.IsNullOrEmpty(playlist.CoverSong) ? null : playlist.CoverSong,
+                CoverImage = PlaylistCovers.IsValidFileName(playlist.CoverImage) ? playlist.CoverImage : null,
+            });
         }
 
         /// <summary>The name as it will be stored: trimmed and cut to <see cref="MaxNameLength"/>.</summary>
