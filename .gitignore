@@ -8,3 +8,7 @@ obj/
 .vscode/
 .idea/
 dist/
+
+# Intermediate files from build/workshop/make-preview.js
+build/workshop/preview.html
+build/workshop/preview-full.png
