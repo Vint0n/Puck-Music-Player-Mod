@@ -218,9 +218,18 @@ its own filter memory and ramps gain changes over ~45 ms.
 - Loudness is BS.1770 integrated loudness with gating (`LoudnessMeter`), checked against EBU 3341
   and ffmpeg's ebur128 (Pump It: -8.19 here vs -8.2 LUFS). The importer measures it in the same
   decode as the drop; other songs are measured on a lowest-priority thread, the playing song first.
-- Gain = target - loudness, capped at 1 dB below the song's peak for Quiet and Normal. Loud
-  ignores the peak and relies on the soft limiter (identity below 0.89, tanh above).
-- The equalizer is six RBJ peaking filters (Q 0.9). The graph draws the real response.
+- Gain = -14 LUFS - loudness, capped at 1 dB below the song's peak and at +12 dB. There's no
+  Quiet/Loud level: with its own volume slider the player doesn't need a second loudness knob.
+  A soft limiter (identity below 0.89, tanh above) catches overs from equalizer boosts.
+- The AudioSource on Puck's AudioManager object (used when music isn't in the arena speakers)
+  is replaced by one on a child object of our own (`DedicatedMusicSource`: settings, clip and
+  position copied, `MusicOutput.audioSource` repointed), because a filter on an object with
+  several AudioSources may not run on the music. Speakers keep their own sources. Every music
+  source gets `bypassEffects = false`, and the Settings page shows whether the filter is running.
+- The equalizer is six RBJ peaking filters (Q 0.7) whose gains are solved together (a few
+  correction rounds) so the real response passes through every band's dot; on its own each
+  filter would lift its neighbours. The graph draws a monotone cubic through the dots, which
+  never overshoots between them.
 
 ## Caveats
 - **Hosting:** if a player hosts a server, their imported songs are in their `Puck/Music`, so the

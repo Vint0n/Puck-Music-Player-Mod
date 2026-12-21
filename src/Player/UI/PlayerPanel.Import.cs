@@ -320,7 +320,7 @@ namespace PuckMusicPlayer.Player.UI
             row.style.paddingBottom = 4;
             row.style.marginBottom = 2;
             Ui.SetRadius(row.style, 4f);
-            row.style.backgroundColor = busy ? new Color(0.25f, 0.55f, 1f, 0.2f) : Color.clear;
+            row.style.backgroundColor = busy ? new Color(Ui.AccentColor.r, Ui.AccentColor.g, Ui.AccentColor.b, 0.2f) : Color.clear;
 
             VisualElement top = Ui.Row();
             Label name = Ui.Label(fileName, 13, bold: true);

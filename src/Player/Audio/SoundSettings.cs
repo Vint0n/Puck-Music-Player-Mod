@@ -3,19 +3,9 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Newtonsoft.Json;
-using Newtonsoft.Json.Converters;
 
 namespace PuckMusicPlayer.Player.Audio
 {
-    /// <summary>Spotify's volume levels: the loudness songs are normalised to.</summary>
-    [JsonConverter(typeof(StringEnumConverter))]
-    public enum VolumeLevel
-    {
-        Quiet,
-        Normal,
-        Loud,
-    }
-
     /// <summary>An equalizer preset: six band gains in dB, 60 Hz to 15 kHz.</summary>
     public sealed class EqPreset
     {
@@ -31,7 +21,7 @@ namespace PuckMusicPlayer.Player.Audio
     }
 
     /// <summary>
-    /// The volume controls: normalisation, the volume level and the equalizer. Saved in
+    /// The volume controls: normalisation and the equalizer. Saved in
     /// Puck/MusicPlayer/sound.json. Changed on the main thread; the audio thread reads
     /// snapshots made from it (see SoundProcessor).
     /// </summary>
@@ -62,9 +52,6 @@ namespace PuckMusicPlayer.Player.Audio
         [JsonProperty("normalize")]
         public bool Normalize { get; set; } = true;
 
-        [JsonProperty("level")]
-        public VolumeLevel Level { get; set; } = VolumeLevel.Normal;
-
         [JsonProperty("equalizer")]
         public bool EqualizerOn { get; set; }
 
@@ -83,27 +70,21 @@ namespace PuckMusicPlayer.Player.Audio
             public float[] Bands { get; set; }
         }
 
-        /// <summary>The loudness each level aims for, in LUFS (Spotify's values).</summary>
-        public static double TargetLufs(VolumeLevel level)
-        {
-            switch (level)
-            {
-                case VolumeLevel.Quiet: return -23;
-                case VolumeLevel.Loud: return -11;
-                default: return -14;
-            }
-        }
+        /// <summary>
+        /// The loudness normalisation aims for, in LUFS: Spotify's default ("Normal") level.
+        /// There's no Quiet/Loud choice: the player's volume slider already sets how loud the music is.
+        /// </summary>
+        public const double TargetLufs = -14;
 
         /// <summary>
-        /// The gain in dB that brings a song to the level's loudness. Quiet and Normal never
-        /// raise a song past 1 dB below its peak, so they never distort; Loud may, and the
-        /// limiter catches it (that's the "may reduce audio quality"). Unmeasured songs get 0.
+        /// The gain in dB that brings a song to <see cref="TargetLufs"/>. A song is never raised
+        /// past 1 dB below its peak, so normalisation never makes it distort. Unmeasured songs get 0.
         /// </summary>
-        public static double NormalizationGainDb(VolumeLevel level, double? songLufs, double? peakDb)
+        public static double NormalizationGainDb(double? songLufs, double? peakDb)
         {
             if (!songLufs.HasValue) return 0;
-            double gain = TargetLufs(level) - songLufs.Value;
-            if (level != VolumeLevel.Loud && peakDb.HasValue) gain = Math.Min(gain, -1 - peakDb.Value);
+            double gain = TargetLufs - songLufs.Value;
+            if (peakDb.HasValue) gain = Math.Min(gain, -1 - peakDb.Value);
             return Math.Max(-24, Math.Min(12, gain));
         }
 
@@ -196,7 +177,6 @@ namespace PuckMusicPlayer.Player.Audio
                         loaded.Bands = Clean(loaded.Bands);
                         if (loaded.UserPresets == null) loaded.UserPresets = new List<SavedPreset>();
                         loaded.UserPresets.RemoveAll(p => p == null || string.IsNullOrWhiteSpace(p.Name) || p.Bands == null);
-                        if (!Enum.IsDefined(typeof(VolumeLevel), loaded.Level)) loaded.Level = VolumeLevel.Normal;
                         return loaded;
                     }
                 }

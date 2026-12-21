@@ -6,8 +6,8 @@ using UnityEngine.UIElements;
 namespace PuckMusicPlayer.Player.UI
 {
     /// <summary>
-    /// The equalizer graph, like Spotify's: the actual response curve from 60 Hz to 15 kHz,
-    /// filled underneath, with a dot per band that you drag up or down (±12 dB).
+    /// The equalizer graph, like Spotify's: a smooth curve through a dot per band, 60 Hz to
+    /// 15 kHz, filled underneath. Drag a dot (or anywhere in its column) up or down, ±12 dB.
     /// </summary>
     internal sealed class EqualizerView : VisualElement
     {
@@ -105,21 +105,6 @@ namespace PuckMusicPlayer.Player.UI
             return EqualizerCurve.MaxGainDb - t * 2 * EqualizerCurve.MaxGainDb;
         }
 
-        /// <summary>
-        /// The x axis is evenly spaced by band, like Spotify's, so between two bands the
-        /// frequency is interpolated on a log scale.
-        /// </summary>
-        private static double XToFrequency(float x, Rect r)
-        {
-            float width = Plot(r, out float left, out _, out _, out _);
-            float position = Mathf.Clamp((x - left) / Math.Max(1f, width), 0f, 1f) * (EqualizerCurve.BandCount - 1);
-            int band = Math.Min(EqualizerCurve.BandCount - 2, (int)position);
-            double fraction = position - band;
-            double lo = Math.Log(EqualizerCurve.Frequencies[band]);
-            double hi = Math.Log(EqualizerCurve.Frequencies[band + 1]);
-            return Math.Exp(lo + (hi - lo) * fraction);
-        }
-
         // ---------------------------------------------------------------- Drawing
 
         private void Draw(MeshGenerationContext context)
@@ -135,7 +120,7 @@ namespace PuckMusicPlayer.Player.UI
 
                 // Grid: a vertical line per band, and the 0 dB line.
                 p.lineWidth = 1f;
-                p.strokeColor = new Color(1f, 1f, 1f, 0.08f);
+                p.strokeColor = Ui.Overlay(0.08f);
                 for (int i = 0; i < EqualizerCurve.BandCount; i++)
                 {
                     float x = BandX(i, r);
@@ -144,21 +129,17 @@ namespace PuckMusicPlayer.Player.UI
                     p.LineTo(new Vector2(x, bottom));
                     p.Stroke();
                 }
-                p.strokeColor = new Color(1f, 1f, 1f, 0.18f);
+                p.strokeColor = Ui.Overlay(0.18f);
                 p.BeginPath();
                 p.MoveTo(new Vector2(left - 12, zero));
                 p.LineTo(new Vector2(right + 12, zero));
                 p.Stroke();
 
-                // The real response, sampled across the width (any rate works for drawing).
-                EqualizerCurve curve = EqualizerCurve.Create(48000, bands);
-                int samples = Math.Max(24, (int)((right - left) / 4));
-                var points = new Vector2[samples + 1];
-                for (int i = 0; i <= samples; i++)
-                {
-                    float x = left + (right - left) * i / samples;
-                    points[i] = new Vector2(x, GainY((float)curve.ResponseDb(XToFrequency(x, r)), r));
-                }
+                // A smooth curve through the dots. The filters are tuned so the sound passes
+                // through each dot too (EqualizerCurve), so this is what you hear.
+                var dots = new Vector2[EqualizerCurve.BandCount];
+                for (int i = 0; i < dots.Length; i++) dots[i] = new Vector2(BandX(i, r), GainY(bands[i], r));
+                Vector2[] points = SmoothThrough(dots, 16);
 
                 // Fill down to the bottom, then the line on top.
                 p.fillColor = new Color(Ui.AccentColor.r, Ui.AccentColor.g, Ui.AccentColor.b, 0.22f);
@@ -181,7 +162,7 @@ namespace PuckMusicPlayer.Player.UI
                 for (int i = 0; i < EqualizerCurve.BandCount; i++)
                 {
                     float radius = i == dragging || i == hover ? DotRadius + 2 : DotRadius;
-                    p.fillColor = Color.white;
+                    p.fillColor = Ui.TextColor;
                     p.BeginPath();
                     p.Arc(new Vector2(BandX(i, r), GainY(bands[i], r)), radius, 0f, 360f);
                     p.Fill();
@@ -193,14 +174,90 @@ namespace PuckMusicPlayer.Player.UI
             }
         }
 
+        /// <summary>
+        /// Points along a monotone cubic through <paramref name="dots"/> (Fritsch-Carlson):
+        /// smooth, through every dot, and never overshooting between two of them, so no
+        /// spikes or dips that aren't there.
+        /// </summary>
+        internal static Vector2[] SmoothThrough(Vector2[] dots, int stepsPerSegment)
+        {
+            int n = dots.Length;
+            if (n < 2) return (Vector2[])dots.Clone();
+            var slopes = new float[n - 1];
+            for (int i = 0; i < n - 1; i++)
+            {
+                float dx = dots[i + 1].x - dots[i].x;
+                slopes[i] = dx != 0 ? (dots[i + 1].y - dots[i].y) / dx : 0f;
+            }
+            var tangents = new float[n];
+            tangents[0] = slopes[0];
+            tangents[n - 1] = slopes[n - 2];
+            for (int i = 1; i < n - 1; i++)
+            {
+                tangents[i] = slopes[i - 1] * slopes[i] <= 0 ? 0f : (slopes[i - 1] + slopes[i]) / 2;
+            }
+            for (int i = 0; i < n - 1; i++)
+            {
+                if (slopes[i] == 0)
+                {
+                    tangents[i] = 0;
+                    tangents[i + 1] = 0;
+                    continue;
+                }
+                float a = tangents[i] / slopes[i], b = tangents[i + 1] / slopes[i];
+                float h = a * a + b * b;
+                if (h > 9)
+                {
+                    float t = 3 / Mathf.Sqrt(h);
+                    tangents[i] = t * a * slopes[i];
+                    tangents[i + 1] = t * b * slopes[i];
+                }
+            }
+
+            var points = new Vector2[(n - 1) * stepsPerSegment + 1];
+            int k = 0;
+            for (int i = 0; i < n - 1; i++)
+            {
+                float dx = dots[i + 1].x - dots[i].x;
+                for (int step = 0; step < stepsPerSegment; step++)
+                {
+                    float t = (float)step / stepsPerSegment;
+                    float t2 = t * t, t3 = t2 * t;
+                    float y = (2 * t3 - 3 * t2 + 1) * dots[i].y + (t3 - 2 * t2 + t) * dx * tangents[i]
+                        + (-2 * t3 + 3 * t2) * dots[i + 1].y + (t3 - t2) * dx * tangents[i + 1];
+                    points[k++] = new Vector2(dots[i].x + dx * t, y);
+                }
+            }
+            points[k] = dots[n - 1];
+            return points;
+        }
+
         // ---------------------------------------------------------------- Dragging
 
+        /// <summary>
+        /// The band to grab: the dot under the pointer if there is one (dots can be close
+        /// together on a narrow window), otherwise the band whose column the pointer is in.
+        /// </summary>
         private int BandNear(Vector2 local, float reach)
         {
             Rect r = contentRect;
             float[] bands = getBands() ?? new float[EqualizerCurve.BandCount];
             int best = -1;
-            float bestDistance = reach;
+            float bestDistance = DotRadius + 10f;
+            for (int i = 0; i < EqualizerCurve.BandCount; i++)
+            {
+                float distance = Vector2.Distance(local, new Vector2(BandX(i, r), GainY(bands[i], r)));
+                if (distance < bestDistance)
+                {
+                    best = i;
+                    bestDistance = distance;
+                }
+            }
+            if (best >= 0) return best;
+
+            // Half the gap between columns, so every point belongs to exactly one band.
+            float column = Math.Min(reach, (BandX(1, r) - BandX(0, r)) / 2);
+            bestDistance = column;
             for (int i = 0; i < EqualizerCurve.BandCount; i++)
             {
                 float dx = Math.Abs(local.x - BandX(i, r));
@@ -217,7 +274,7 @@ namespace PuckMusicPlayer.Player.UI
         {
             if (e.button != 0) return;
             // Grab the band whose column was clicked, not just its dot: easier to hit.
-            int band = BandNear(e.localPosition, 30f);
+            int band = BandNear(e.localPosition, 40f);
             if (band < 0) return;
             dragging = band;
             this.CapturePointer(e.pointerId);
@@ -235,7 +292,7 @@ namespace PuckMusicPlayer.Player.UI
                 MarkDirtyRepaint();
                 return;
             }
-            int near = BandNear(e.localPosition, 30f);
+            int near = BandNear(e.localPosition, 40f);
             if (near != hover)
             {
                 hover = near;
