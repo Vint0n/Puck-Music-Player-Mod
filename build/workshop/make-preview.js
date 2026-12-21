@@ -71,10 +71,16 @@ html,body{margin:0;width:${S}px;height:${S}px;overflow:hidden;background:#0a0c10
 <circle cx="${cx}" cy="${cy}" r="104" fill="url(#label)"/>
 <circle cx="${cx}" cy="${cy}" r="104" fill="none" stroke="#fff" stroke-opacity="0.25" stroke-width="2"/>
 <circle cx="${cx}" cy="${cy}" r="88" fill="none" stroke="#fff" stroke-opacity="0.12" stroke-width="1.5"/>
-<path d="M ${cx-26} ${cy-44} L ${cx+46} ${cy} L ${cx-26} ${cy+44} Z" fill="#fff" stroke="#fff" stroke-width="10" stroke-linejoin="round"/>
+<g fill="#fff">
+  <ellipse cx="${cx-30}" cy="${cy+44}" rx="23" ry="16" transform="rotate(-22 ${cx-30} ${cy+44})"/>
+  <ellipse cx="${cx+34}" cy="${cy+30}" rx="23" ry="16" transform="rotate(-22 ${cx+34} ${cy+30})"/>
+  <rect x="${cx-14}" y="${cy-44}" width="9" height="${88}"/>
+  <rect x="${cx+50}" y="${cy-58}" width="9" height="${88}"/>
+  <polygon points="${cx-14},${cy-42} ${cx+59},${cy-60} ${cx+59},${cy-38} ${cx-14},${cy-20}"/>
+</g>
 <!-- title -->
-<text class="t" x="${cx}" y="842" text-anchor="middle" font-weight="900" font-size="96" letter-spacing="-1" fill="url(#title)">PUCK MUSIC</text>
-<text class="t" x="${cx}" y="940" text-anchor="middle" font-weight="900" font-size="96" letter-spacing="-1" fill="#408CFF">PLAYER</text>
+<text class="t" x="${cx}" y="842" text-anchor="middle" font-weight="900" font-size="104" letter-spacing="-1" fill="url(#title)">MUSIC</text>
+<text class="t" x="${cx}" y="946" text-anchor="middle" font-weight="900" font-size="104" letter-spacing="-1" fill="#408CFF">PLAYER</text>
 </svg></body></html>`;
 fs.writeFileSync(__dirname + '/preview.html', html);
 (async () => {
