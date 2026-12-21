@@ -21,9 +21,9 @@ namespace PuckMusicPlayer.Player.UI
         private VisualElement overlay;
         private VisualElement card;
         private VisualElement cover;
+        private Icons.IconElement coverPlaceholder;
         private Label titleLabel;
         private Label artistLabel;
-        private VisualElement progressTrack;
         private VisualElement progressFill;
         private Label timeLabel;
         private VisualElement controls;
@@ -36,6 +36,9 @@ namespace PuckMusicPlayer.Player.UI
         private Vector2 dragStartPointer;
         private Vector2 dragStartPosition;
 
+        /// <summary>Closed with its X: hidden until the next song starts.</summary>
+        private bool dismissed;
+
         private Song shownSong;
         private bool shownPlaying;
 
@@ -43,7 +46,7 @@ namespace PuckMusicPlayer.Player.UI
         {
             get
             {
-                if (controller == null)
+                if (controller == null || dismissed)
                 {
                     return false;
                 }
@@ -69,6 +72,7 @@ namespace PuckMusicPlayer.Player.UI
             mini.panel = panel;
             mini.InputCapture = UIInputCapture.None;
             controller.Changed += mini.OnControllerChanged;
+            Ui.ThemeChanged += mini.OnThemeChanged;
             UIManager.RegisterView(mini);
             mini.PopUp();
             return mini;
@@ -80,8 +84,18 @@ namespace PuckMusicPlayer.Player.UI
             {
                 controller.Changed -= OnControllerChanged;
             }
+            Ui.ThemeChanged -= OnThemeChanged;
             UIManager.UnregisterView(this);
             base.OnDestroy();
+        }
+
+        /// <summary>The X: hides the card until the next song, in pop-up and always-on mode alike.</summary>
+        private void Dismiss()
+        {
+            dismissed = true;
+            visibleUntil = 0f;
+            isPointerOver = false;
+            MarkDirty();
         }
 
         /// <summary>Shows the card for a few seconds in pop-up mode.</summary>
@@ -112,13 +126,25 @@ namespace PuckMusicPlayer.Player.UI
             overlay.style.bottom = 0;
             overlay.pickingMode = PickingMode.Ignore;
             overlay.RegisterCallback<GeometryChangedEvent>(_ => ApplyPosition());
+            BuildCard();
+            root.Add(overlay);
+            return overlay;
+        }
 
+        /// <summary>Builds the card into the view, replacing any earlier one (after a theme change).</summary>
+        private void BuildCard()
+        {
+            overlay.Clear();
+            isPointerOver = false;
+            isDragging = false;
             card = Ui.Column();
+            // Place the card once it has a size (after a rebuild for a theme change, too).
+            card.RegisterCallback<GeometryChangedEvent>(_ => ApplyPosition());
             card.style.position = Position.Absolute;
             card.style.width = CardWidth;
             card.style.backgroundColor = Ui.WindowColor;
             Ui.SetRadius(card.style, 10f);
-            Ui.SetBorder(card.style, 1f, new Color(1f, 1f, 1f, 0.12f));
+            Ui.SetBorder(card.style, 1f, Ui.Overlay(0.12f));
             Ui.SetPadding(card.style, 10f);
             card.RegisterCallback<PointerEnterEvent>(_ => isPointerOver = true);
             card.RegisterCallback<PointerLeaveEvent>(_ =>
@@ -134,14 +160,7 @@ namespace PuckMusicPlayer.Player.UI
             top.RegisterCallback<PointerMoveEvent>(OnDragMove);
             top.RegisterCallback<PointerUpEvent>(OnDragEnd);
             top.RegisterCallback<PointerCaptureOutEvent>(_ => EndDrag());
-            cover = new VisualElement();
-            cover.style.width = 52;
-            cover.style.height = 52;
-            cover.style.flexShrink = 0;
-            cover.style.backgroundColor = Ui.SurfaceColor;
-            cover.style.backgroundSize = new BackgroundSize(BackgroundSizeType.Cover);
-            Ui.SetRadius(cover.style, 6f);
-            cover.pickingMode = PickingMode.Ignore;
+            cover = PlayerPanel.CoverBox(52, out coverPlaceholder);
             top.Add(cover);
             VisualElement details = Ui.Column();
             details.style.flexGrow = 1;
@@ -154,26 +173,16 @@ namespace PuckMusicPlayer.Player.UI
             details.Add(titleLabel);
             details.Add(artistLabel);
             top.Add(details);
-            linkButton = Ui.Button("SPOTIFY", OpenLink, size: 10);
-            linkButton.style.marginRight = 0;
+            linkButton = Icons.Button(IconKind.Link, OpenLink, "Open link", 30);
             top.Add(linkButton);
+            top.Add(Icons.Button(IconKind.Folder, () => panel?.OpenImportFolderFromButton(), "Add songs (opens the import folder)", 30));
+            top.Add(Icons.Button(IconKind.Menu, () => panel?.Toggle(), "Open the music player", 30));
+            top.Add(Icons.Button(IconKind.Close, Dismiss, "Hide until the next song", 30));
             card.Add(top);
 
             VisualElement progressRow = Ui.Row();
             progressRow.style.marginTop = 8;
-            progressTrack = new VisualElement();
-            progressTrack.style.flexGrow = 1;
-            progressTrack.style.height = 6;
-            progressTrack.style.backgroundColor = Ui.TrackColor;
-            Ui.SetRadius(progressTrack.style, 3f);
-            progressTrack.RegisterCallback<PointerDownEvent>(OnProgressPointerDown);
-            progressFill = new VisualElement();
-            progressFill.style.height = Length.Percent(100);
-            progressFill.style.backgroundColor = Ui.AccentColor;
-            Ui.SetRadius(progressFill.style, 3f);
-            progressFill.pickingMode = PickingMode.Ignore;
-            progressTrack.Add(progressFill);
-            progressRow.Add(progressTrack);
+            progressRow.Add(PlayerPanel.ProgressTrack(out progressFill, OnProgressPointerDown));
             timeLabel = Ui.Label(string.Empty, 11, muted: true);
             timeLabel.style.marginLeft = 8;
             timeLabel.style.width = 76;
@@ -182,12 +191,19 @@ namespace PuckMusicPlayer.Player.UI
             card.Add(progressRow);
 
             controls = Ui.Row();
-            controls.style.marginTop = 8;
+            controls.style.marginTop = 6;
             controls.style.justifyContent = Justify.Center;
             card.Add(controls);
+        }
 
-            root.Add(overlay);
-            return overlay;
+        private void OnThemeChanged()
+        {
+            if (overlay != null)
+            {
+                BuildCard();
+                shownSong = null;
+                MarkDirty();
+            }
         }
 
         protected override void Render()
@@ -197,38 +213,14 @@ namespace PuckMusicPlayer.Player.UI
                 return;
             }
             controls.Clear();
-            bool canControl = controller.CanControl;
-            PlayerSettings settings = controller.Settings;
-
-            Button shuffle = Small("SHUFFLE", () => controller.SetShuffle(!settings.Shuffle), settings.Shuffle);
-            Button previous = Small("PREV", controller.Previous);
-            Button play = Small(controller.IsPlaying ? "PAUSE" : "PLAY", controller.TogglePlayPause, true);
-            play.style.width = 70;
-            Button next = Small("NEXT", controller.Next);
-            LoopMode loop = settings.Loop;
-            Button loopButton = Small(loop == LoopMode.One ? "LOOP 1" : "LOOP", controller.CycleLoop, loop != LoopMode.Off);
-            foreach (Button button in new[] { shuffle, previous, play, next, loopButton })
+            foreach (Button button in PlayerPanel.TransportButtons(controller, 32f, 38f))
             {
-                button.SetEnabled(canControl);
+                button.style.marginLeft = 5;
+                button.style.marginRight = 5;
                 controls.Add(button);
             }
-            Button add = Small("ADD SONGS", () => panel?.OpenImportFolderFromButton());
-            add.style.marginLeft = 6;
-            controls.Add(add);
-            Button open = Small("MENU", () => panel?.Toggle());
-            open.style.marginRight = 0;
-            controls.Add(open);
             RenderSong();
             ApplyPosition();
-        }
-
-        private static Button Small(string text, Action onClick, bool selected = false)
-        {
-            Button button = Ui.Button(text, onClick, selected, 10);
-            button.style.paddingLeft = 7;
-            button.style.paddingRight = 7;
-            button.style.marginRight = 4;
-            return button;
         }
 
         // ---------------------------------------------------------------- Live parts
@@ -244,6 +236,10 @@ namespace PuckMusicPlayer.Player.UI
             bool playing = controller.IsPlaying;
             if (song != shownSong || playing != shownPlaying)
             {
+                if (song != shownSong)
+                {
+                    dismissed = false;
+                }
                 if (song != null)
                 {
                     PopUp();
@@ -263,11 +259,13 @@ namespace PuckMusicPlayer.Player.UI
             Song song = controller.NowPlaying;
             titleLabel.text = song != null ? song.Name : "Nothing playing";
             artistLabel.text = song != null ? song.Artist : controller.SilenceReason ?? string.Empty;
-            cover.style.backgroundImage = song?.CoverTexture != null ? new StyleBackground(song.CoverTexture) : new StyleBackground(StyleKeyword.None);
+            PlayerPanel.SetCover(cover, coverPlaceholder, song);
             string link = song?.Link;
             linkButton.style.display = string.IsNullOrEmpty(link) ? DisplayStyle.None : DisplayStyle.Flex;
-            linkButton.text = link != null && link.IndexOf("spotify", StringComparison.OrdinalIgnoreCase) >= 0 ? "SPOTIFY"
-                : link != null && link.IndexOf("soundcloud", StringComparison.OrdinalIgnoreCase) >= 0 ? "SOUNDCLOUD" : "LINK";
+            if (!string.IsNullOrEmpty(link))
+            {
+                linkButton.tooltip = PlayerPanel.LinkTooltip(link);
+            }
             float length = controller.Length;
             float position = Mathf.Min(controller.Position, length);
             progressFill.style.width = Length.Percent(length > 0f ? 100f * position / length : 0f);
@@ -285,7 +283,7 @@ namespace PuckMusicPlayer.Player.UI
 
         private void OnProgressPointerDown(PointerDownEvent e)
         {
-            float width = progressTrack.layout.width;
+            float width = ((VisualElement)e.currentTarget).layout.width;
             if (width > 0f && controller.Length > 0f)
             {
                 controller.Seek(controller.Length * Mathf.Clamp01(e.localPosition.x / width));
@@ -310,7 +308,7 @@ namespace PuckMusicPlayer.Player.UI
         /// <summary>Places the card from the saved position, which is a fraction of the screen so it survives resolution changes.</summary>
         private void ApplyPosition()
         {
-            if (card == null || overlay == null || isDragging || float.IsNaN(overlay.layout.width))
+            if (card == null || overlay == null || isDragging || float.IsNaN(overlay.layout.width) || float.IsNaN(card.layout.width))
             {
                 return;
             }

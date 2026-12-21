@@ -121,7 +121,7 @@ public class StoreTests
         Assert.Equal(MiniPlayerMode.AlwaysOn, settings.MiniPlayer.Mode);
         Assert.Equal(1f, settings.MiniPlayer.X);
         Assert.Equal(0f, settings.MiniPlayer.Y);
-        Assert.Equal(8f, settings.MiniPlayer.PopUpSeconds);
+        Assert.Equal(MiniPlayerSettings.DefaultPopUpSeconds, settings.MiniPlayer.PopUpSeconds);
         Assert.True(settings.DryAudio);
 
         PlayerSettings defaults = PlayerSettings.Load(Path.Combine(TempFolder(), "none.json"), null);
