@@ -228,21 +228,33 @@ namespace PuckMusicPlayer.Import
             string jsonPath = SongFolder.JsonPath(folder);
             string json = jsonPath != null ? File.ReadAllText(jsonPath) : string.Empty;
             bool hasLink = !string.IsNullOrEmpty(SongFolder.ReadField(json, "link"));
-            if (hasCover && hasLink) return null;
-
             string artist = SongFolder.ReadField(json, "artist");
             string title = SongFolder.ReadField(json, "name");
-            if (string.IsNullOrWhiteSpace(artist) || string.IsNullOrWhiteSpace(title))
+            if (hasCover && hasLink && !string.IsNullOrWhiteSpace(artist)) return null;
+            var changes = new List<string>();
+            if (string.IsNullOrWhiteSpace(artist))
             {
-                SongFolder.GuessFromFileName(Path.GetFileName(folder) + ".mp3", out string guessedArtist, out string guessedTitle);
-                artist = string.IsNullOrWhiteSpace(artist) ? guessedArtist : artist;
-                title = string.IsNullOrWhiteSpace(title) ? guessedTitle : title;
+                // No artist: the name was probably a whole "Artist – Title" file name that
+                // couldn't be split when it was imported. Split it now, and keep the result.
+                SongFolder.GuessFromFileName((string.IsNullOrWhiteSpace(title) ? Path.GetFileName(folder) : title) + ".mp3",
+                    out string guessedArtist, out string guessedTitle);
+                if (!string.IsNullOrWhiteSpace(guessedArtist))
+                {
+                    artist = guessedArtist;
+                    title = guessedTitle;
+                    SongFolder.SetField(folder, "artist", artist);
+                    SongFolder.SetField(folder, "name", title);
+                    changes.Add("artist");
+                }
+                else if (string.IsNullOrWhiteSpace(title))
+                {
+                    title = guessedTitle;
+                }
             }
 
             SongInfo info = lookup.Find(artist, title, wantCover: !hasCover, wantLink: !hasLink);
-            if (info == null) return null; // no artist or title to go on
+            if (info == null) return changes.Count > 0 ? "Added " + changes[0] : null; // no artist or title to go on
 
-            var changes = new List<string>();
             if (!hasCover && info.CoverData != null)
             {
                 File.WriteAllBytes(Path.Combine(folder, "cover" + info.CoverExtension), info.CoverData);
