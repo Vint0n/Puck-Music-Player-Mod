@@ -432,7 +432,12 @@ namespace PuckMusicPlayer.Player.UI
             string focusedName = FocusedField()?.name;
             content.Clear();
             settingsVolume = null;
-            RenderNotices(content);
+            // Notices (invites, Jam updates) go at the top of the page's scrolling list, so however many there
+            // are they scroll away instead of pushing the songs out of reach.
+            VisualElement notices = Ui.Column();
+            notices.name = "Notices";
+            notices.style.flexShrink = 0;
+            RenderNotices(notices);
             switch (page)
             {
                 case Page.Playlist:
@@ -460,6 +465,18 @@ namespace PuckMusicPlayer.Player.UI
                         RenderPlaylistPage();
                     }
                     break;
+            }
+            if (notices.childCount > 0)
+            {
+                ScrollView list = content.Q<ScrollView>();
+                if (list != null)
+                {
+                    list.contentContainer.Insert(0, notices);
+                }
+                else
+                {
+                    content.Insert(0, notices);
+                }
             }
             content.Query<ScrollView>().ForEach(view =>
             {
