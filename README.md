@@ -51,8 +51,9 @@ lists every import.
 
 ## Using the player
 
-Press **F6** in game (or in the menus) to open the player panel. The other default hotkeys are
-**F7** previous, **F8** play/pause and **F9** next. All of them can be changed on the panel's Hotkeys tab.
+Open the player with the **Music** button in the main menu or the Esc menu. The default hotkeys are
+**F7** previous, **F8** play/pause and **F9** next. You can change them, or add a key that opens the player,
+in Settings, Hotkeys.
 
 - **My music / Server music** (top right): *My music* plays your own playlists, only for you.
   *Server music* is vanilla: you hear what the server picks.
