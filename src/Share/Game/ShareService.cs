@@ -382,7 +382,36 @@ namespace PuckMusicPlayer.Share.Game
                 folders.Add(folder);
                 bytes += described.Size;
             }
+            Playlist playlist = controller.Playlists.Find(playlistName);
+            // Only a song that's in the shared list can be the cover; CoverSongIndex() finds it.
+            shared.CoverSong = playlist?.CoverSong;
             return shared;
+        }
+
+        /// <summary>The playlist's own cover image, or null if it has none (or it's the built-in playlist).</summary>
+        private string CoverImageOf(string playlistName)
+        {
+            Playlist playlist = controller.Playlists.Find(playlistName);
+            return playlist?.CoverImage != null ? PlaylistCovers.PathOf(playlist.CoverImage) : null;
+        }
+
+        /// <summary>Gives a new playlist the cover it was shared with: an image, else a song's cover.</summary>
+        private void ApplyCover(Playlist playlist, string imagePath, string songId)
+        {
+            if (imagePath != null && File.Exists(imagePath))
+            {
+                string file = PlaylistCovers.Import(imagePath, out string error);
+                if (file != null)
+                {
+                    controller.Playlists.SetCoverImage(playlist, file);
+                    return;
+                }
+                Plugin.Log.Warning("Could not use the shared playlist cover: " + error);
+            }
+            if (songId != null && playlist.Songs.Contains(songId))
+            {
+                controller.Playlists.SetCoverSong(playlist, songId);
+            }
         }
 
         // ---------------------------------------------------------------- Share codes
@@ -425,6 +454,8 @@ namespace PuckMusicPlayer.Share.Game
                 SetNotice("Could not make the playlist.", error: true);
                 return;
             }
+            int coverIndex = shared.CoverSongIndex();
+            ApplyCover(playlist, null, coverIndex >= 0 ? matcher.Find(shared.Songs[coverIndex])?.Id : null);
             int position = 0;
             foreach (SharedSong song in shared.Songs)
             {
@@ -477,12 +508,14 @@ namespace PuckMusicPlayer.Share.Game
             IsExporting = true;
             SetNotice("Making the song pack for \"" + playlistName + "\"...");
             string path = Path.Combine(SharedFolder, SongPack.FileName(playlistName));
+            string coverSong = controller.Playlists.Find(playlistName)?.CoverSong;
+            string coverImage = CoverImageOf(playlistName);
             new Thread(() =>
             {
                 try
                 {
                     Directory.CreateDirectory(SharedFolder);
-                    int count = SongPack.Write(path, playlistName, songs);
+                    int count = SongPack.Write(path, playlistName, songs, coverSong, coverImage);
                     long size = new FileInfo(path).Length;
                     mainThread.Enqueue(() =>
                     {
@@ -603,7 +636,17 @@ namespace PuckMusicPlayer.Share.Game
                     Plugin.Log.Warning(name + ": " + problem);
                 }
                 File.Delete(zip);
-                mainThread.Enqueue(() => FinishPack(name, result));
+                mainThread.Enqueue(() =>
+                {
+                    try
+                    {
+                        FinishPack(name, result);
+                    }
+                    finally
+                    {
+                        result.CleanUp();
+                    }
+                });
                 return true;
             }
             catch (Exception e)
@@ -633,6 +676,7 @@ namespace PuckMusicPlayer.Share.Game
                 Playlist playlist = CreatePlaylist(result.PlaylistName, result.SongIds);
                 if (playlist != null)
                 {
+                    ApplyCover(playlist, result.CoverImagePath, result.CoverSongId);
                     text += " Playlist: \"" + playlist.Name + "\".";
                 }
             }
@@ -695,7 +739,7 @@ namespace PuckMusicPlayer.Share.Game
                 SetNotice("Playlists over " + ShareProtocol.MaxOfferSongs + " songs are too big to send. Export a song pack instead.", error: true);
                 return;
             }
-            protocol.Offer(target.SteamId, shared, folders);
+            protocol.Offer(target.SteamId, shared, folders, CoverImageOf(playlistName));
             SetNotice("Offered \"" + playlistName + "\" to " + target.Name + ". Waiting for them to accept...");
         }
 
@@ -804,6 +848,9 @@ namespace PuckMusicPlayer.Share.Game
                 SetNotice("Could not make the playlist.", error: true);
                 return;
             }
+            int coverIndex = transfer.Playlist.CoverSongIndex();
+            ApplyCover(playlist, transfer.ReceivedCoverPath,
+                coverIndex >= 0 && transfer.LocalIds.TryGetValue(coverIndex, out string coverId) ? coverId : null);
             for (int i = 0; i < transfer.Playlist.Songs.Count; i++)
             {
                 if (!transfer.LocalIds.ContainsKey(i))
