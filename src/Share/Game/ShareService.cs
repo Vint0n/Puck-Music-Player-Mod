@@ -37,8 +37,7 @@ namespace PuckMusicPlayer.Share.Game
     }
 
     /// <summary>
-    /// Sharing in game: share codes on the clipboard, song pack zips (made in Puck/MusicPlayer/Shared, installed
-    /// when dropped in the Import folder), and sending straight to other players over Steam.
+    /// Sharing in game: sending playlists and songs straight to other players over Steam, and the Jam.
     /// Lives on the music player's GameObject, so it goes away with it.
     /// </summary>
     internal sealed partial class ShareService : MonoBehaviour
@@ -60,8 +59,6 @@ namespace PuckMusicPlayer.Share.Game
         private readonly Dictionary<ulong, double> helloSent = new Dictionary<ulong, double>();
         private readonly HashSet<ulong> lostPeers = new HashSet<ulong>();
         private List<ShareTarget> candidates = new List<ShareTarget>();
-        private Thread packWatcher;
-        private volatile bool stopping;
         private float nextDiscovery;
         private float nextResolve;
         private float nextProgressRedraw;
@@ -77,7 +74,7 @@ namespace PuckMusicPlayer.Share.Game
 
         public bool NoticeIsError { get; private set; }
 
-        /// <summary>Songs a share code listed that the listener doesn't have yet.</summary>
+        /// <summary>Songs of a received playlist that the listener didn't take and doesn't have yet.</summary>
         public PendingSongs Pending => pending;
 
         /// <summary>True when Steam is up and direct sending works.</summary>
@@ -85,23 +82,13 @@ namespace PuckMusicPlayer.Share.Game
 
         public IReadOnlyList<Transfer> Transfers => protocol?.Transfers ?? (IReadOnlyList<Transfer>)Array.Empty<Transfer>();
 
-        public bool IsExporting { get; private set; }
-
-        public bool IsInstallingPack { get; private set; }
-
         public static string Folder => PuckMusicPlayer.Player.PlayerModule.Folder;
-
-        public static string SharedFolder => Path.Combine(Folder, "Shared");
 
         private static string StagingFolder => Path.Combine(Folder, ".share-staging");
 
         private static string PendingPath => Path.Combine(Folder, "share.json");
 
         private static string SettingsPath => Path.Combine(Folder, "share-settings.json");
-
-        private static string ImportFolder => Path.Combine(Folder, "Import");
-
-        private static string FailedFolder => Path.Combine(ImportFolder, "Failed");
 
         public static ShareService Create(GameObject host, MusicController controller)
         {
@@ -130,13 +117,10 @@ namespace PuckMusicPlayer.Share.Game
                 Plugin.Log.Warning("Could not read " + SettingsPath + ": " + e.Message);
             }
             controller.Playlists.Changed += OnPlaylistsChanged;
-            packWatcher = new Thread(WatchForPacks) { IsBackground = true, Name = "PuckMusicPlayer Share" };
-            packWatcher.Start();
         }
 
         private void OnDestroy()
         {
-            stopping = true;
             try
             {
                 // Tell the others; the Jam playlist is cleaned up at the next start (the player has saved already).
@@ -366,31 +350,6 @@ namespace PuckMusicPlayer.Share.Game
             return new LibraryMatcher(LibrarySnapshot());
         }
 
-        /// <summary>The songs in Puck/Music read straight from disk, for use off the main thread.</summary>
-        private static List<LocalSong> ScanMusicFolder(string music)
-        {
-            List<LocalSong> songs = new List<LocalSong>();
-            if (!Directory.Exists(music))
-            {
-                return songs;
-            }
-            foreach (string folder in Directory.GetDirectories(music))
-            {
-                SongFiles files = SongFiles.In(folder);
-                if (files.Audio == null)
-                {
-                    continue;
-                }
-                string artist = null, name = null;
-                if (files.Json != null)
-                {
-                    SongInstaller.ReadJson(files.Json, out artist, out name, out _);
-                }
-                songs.Add(new LocalSong(Path.GetFileName(folder), artist, name, folder));
-            }
-            return songs;
-        }
-
         /// <summary>A playlist as it's shared, with each song's json fields (and its audio size, for sending).</summary>
         private SharedPlaylist Describe(string playlistName, out List<string> folders, out long bytes)
         {
@@ -444,310 +403,8 @@ namespace PuckMusicPlayer.Share.Game
             }
         }
 
-        // ---------------------------------------------------------------- Share codes
-
-        public void CopyShareCode(string playlistName)
-        {
-            SharedPlaylist shared = Describe(playlistName, out _, out _);
-            foreach (SharedSong song in shared.Songs)
-            {
-                song.Size = 0;
-            }
-            if (shared.Songs.Count == 0)
-            {
-                SetNotice("This playlist has no songs to share yet.", error: true);
-                return;
-            }
-            string code = ShareCode.Encode(shared);
-            GUIUtility.systemCopyBuffer = code;
-            SetNotice("Share code for \"" + playlistName + "\" copied (" + Plural(shared.Songs.Count, "song") + "). Paste it anywhere, "
-                + "and friends with the mod use Paste share code. It holds the song names, not the music.");
-        }
-
-        public void PasteShareCode()
-        {
-            SharedPlaylist shared;
-            try
-            {
-                shared = ShareCode.Decode(GUIUtility.systemCopyBuffer);
-            }
-            catch (FormatException e)
-            {
-                SetNotice(e.Message, error: true);
-                return;
-            }
-            LibraryMatcher matcher = CurrentLibrary();
-            MatchResult match = MatchResult.Of(shared, matcher);
-            Playlist playlist = CreatePlaylist(shared.Name, match.FoundIds);
-            if (playlist == null)
-            {
-                SetNotice("Could not make the playlist.", error: true);
-                return;
-            }
-            int coverIndex = shared.CoverSongIndex();
-            ApplyCover(playlist, null, coverIndex >= 0 ? matcher.Find(shared.Songs[coverIndex])?.Id : null);
-            int position = 0;
-            foreach (SharedSong song in shared.Songs)
-            {
-                if (match.Missing.Contains(song))
-                {
-                    pending.Add(playlist.Name, position, song);
-                }
-                position++;
-            }
-            string text = "Added playlist \"" + playlist.Name + "\" with " + match.FoundIds.Count + " of " + Plural(shared.Songs.Count, "song") + ".";
-            if (match.Missing.Count > 0)
-            {
-                text += " " + Plural(match.Missing.Count, "song") + " you don't have will join it once you import them.";
-            }
-            SetNotice(text);
-            OpenPlaylistInPanel?.Invoke(playlist.Name);
-        }
-
         /// <summary>Set by the panel so the service can show a new playlist.</summary>
         public Action<string> OpenPlaylistInPanel { get; set; }
-
-        // ---------------------------------------------------------------- Song packs
-
-        public long PackSize(string playlistName)
-        {
-            Describe(playlistName, out _, out long bytes);
-            return bytes;
-        }
-
-        public void ExportPack(string playlistName)
-        {
-            if (IsExporting)
-            {
-                return;
-            }
-            List<LocalSong> songs = new List<LocalSong>();
-            foreach (string id in controller.SongIdsOf(playlistName))
-            {
-                Song song = controller.FindSong(id);
-                if (song?.AudioFilePath != null)
-                {
-                    songs.Add(new LocalSong(id, song.Artist, song.Config?.name, Path.GetDirectoryName(song.AudioFilePath)));
-                }
-            }
-            if (songs.Count == 0)
-            {
-                SetNotice("This playlist has no songs to export yet.", error: true);
-                return;
-            }
-            IsExporting = true;
-            SetNotice("Making the song pack for \"" + playlistName + "\"...");
-            string path = Path.Combine(SharedFolder, SongPack.FileName(playlistName));
-            string coverSong = controller.Playlists.Find(playlistName)?.CoverSong;
-            string coverImage = CoverImageOf(playlistName);
-            new Thread(() =>
-            {
-                try
-                {
-                    Directory.CreateDirectory(SharedFolder);
-                    int count = SongPack.Write(path, playlistName, songs, coverSong, coverImage);
-                    long size = new FileInfo(path).Length;
-                    mainThread.Enqueue(() =>
-                    {
-                        IsExporting = false;
-                        SetNotice("Saved " + Path.GetFileName(path) + " (" + Plural(count, "song") + ", " + Megabytes(size) + "). "
-                            + "Send it to a friend; they drop it in their Import folder.");
-                        ShowInExplorer(path);
-                    });
-                }
-                catch (Exception e)
-                {
-                    Plugin.Log.Exception("Could not export " + playlistName, e);
-                    mainThread.Enqueue(() =>
-                    {
-                        IsExporting = false;
-                        SetNotice("Could not make the song pack: " + e.Message, error: true);
-                    });
-                }
-            }) { IsBackground = true, Name = "PuckMusicPlayer Export" }.Start();
-        }
-
-        public static void OpenSharedFolder()
-        {
-            Directory.CreateDirectory(SharedFolder);
-            ShowInExplorer(SharedFolder);
-        }
-
-        private static void ShowInExplorer(string path)
-        {
-            try
-            {
-                if (Application.platform == RuntimePlatform.WindowsPlayer)
-                {
-                    string args = File.Exists(path) ? "/select,\"" + path + "\"" : "\"" + path + "\"";
-                    System.Diagnostics.Process.Start("explorer.exe", args);
-                }
-                else
-                {
-                    string folder = File.Exists(path) ? Path.GetDirectoryName(path) : path;
-                    Application.OpenURL(new Uri(folder + Path.DirectorySeparatorChar).AbsoluteUri);
-                }
-            }
-            catch (Exception e)
-            {
-                Plugin.Log.Warning("Could not open " + path + ": " + e.Message);
-            }
-        }
-
-        /// <summary>
-        /// Installs zips dropped in the Import folder, on its own thread. The importer leaves zips alone,
-        /// so the two never touch the same file. A zip is taken once it has stopped changing for two seconds.
-        /// </summary>
-        private void WatchForPacks()
-        {
-            Dictionary<string, (long, DateTime)> seen = new Dictionary<string, (long, DateTime)>(StringComparer.OrdinalIgnoreCase);
-            HashSet<string> failed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            try
-            {
-                while (!stopping)
-                {
-                    Thread.Sleep(2000);
-                    try
-                    {
-                        if (!Directory.Exists(ImportFolder))
-                        {
-                            continue;
-                        }
-                        foreach (string zip in Directory.GetFiles(ImportFolder, "*.zip"))
-                        {
-                            if (stopping) return;
-                            FileInfo info = new FileInfo(zip);
-                            (long, DateTime) now = (info.Length, info.LastWriteTimeUtc);
-                            if (!seen.TryGetValue(zip, out (long, DateTime) before) || before != now)
-                            {
-                                seen[zip] = now;
-                                continue;
-                            }
-                            if (failed.Contains(zip) || !IsUnlocked(zip))
-                            {
-                                continue;
-                            }
-                            seen.Remove(zip);
-                            if (!InstallPack(zip))
-                            {
-                                failed.Add(zip);
-                            }
-                        }
-                    }
-                    catch (Exception e)
-                    {
-                        Plugin.Log.Exception("Song pack scan failed", e);
-                    }
-                }
-            }
-            catch (Exception e)
-            {
-                try { Plugin.Log.Exception("Song pack watcher stopped", e); } catch { }
-            }
-        }
-
-        private bool InstallPack(string zip)
-        {
-            string name = Path.GetFileName(zip);
-            mainThread.Enqueue(() => { IsInstallingPack = true; SetNotice("Adding the songs in " + name + "..."); });
-            try
-            {
-                if (!SongPack.LooksLikeSongs(zip))
-                {
-                    MoveToFailed(zip, "This zip has no mp3 or ogg files in it.");
-                    mainThread.Enqueue(() => { IsInstallingPack = false; SetNotice(name + " has no songs in it.", error: true); });
-                    return true;
-                }
-                LibraryMatcher matcher = new LibraryMatcher(ScanMusicFolder(installer.MusicDirectory));
-                PackResult result = SongPack.Install(zip, installer, matcher, ImportFolder);
-                Plugin.Log.Info($"Installed song pack {name}: {result.Added} added, {result.AlreadyHad} already there, {result.SentToImporter} sent to the importer");
-                foreach (string problem in result.Problems)
-                {
-                    Plugin.Log.Warning(name + ": " + problem);
-                }
-                File.Delete(zip);
-                mainThread.Enqueue(() =>
-                {
-                    try
-                    {
-                        FinishPack(name, result);
-                    }
-                    finally
-                    {
-                        result.CleanUp();
-                    }
-                });
-                return true;
-            }
-            catch (Exception e)
-            {
-                Plugin.Log.Error("Could not install " + name + ": " + e.Message);
-                MoveToFailed(zip, e.Message);
-                mainThread.Enqueue(() => { IsInstallingPack = false; SetNotice("Could not add " + name + ": " + e.Message, error: true); });
-                return !File.Exists(zip);
-            }
-        }
-
-        private void FinishPack(string name, PackResult result)
-        {
-            IsInstallingPack = false;
-            string text = "Added " + Plural(result.Added, "song") + " from " + name;
-            if (result.AlreadyHad > 0)
-            {
-                text += " (" + result.AlreadyHad + " you already had)";
-            }
-            if (result.SentToImporter > 0)
-            {
-                text += "; " + Plural(result.SentToImporter, "file") + " went to the importer";
-            }
-            text += ".";
-            if (result.PlaylistName != null && result.SongIds.Count > 0)
-            {
-                Playlist playlist = CreatePlaylist(result.PlaylistName, result.SongIds);
-                if (playlist != null)
-                {
-                    ApplyCover(playlist, result.CoverImagePath, result.CoverSongId);
-                    text += " Playlist: \"" + playlist.Name + "\".";
-                }
-            }
-            if (result.Problems.Count > 0)
-            {
-                text += " " + Plural(result.Problems.Count, "song") + " could not be added (see Puck.log).";
-            }
-            SetNotice(text, error: result.Added == 0 && result.AlreadyHad == 0 && result.SentToImporter == 0);
-        }
-
-        private static bool IsUnlocked(string path)
-        {
-            try
-            {
-                using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.None)) { }
-                return true;
-            }
-            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
-            {
-                return false;
-            }
-        }
-
-        private static void MoveToFailed(string file, string reason)
-        {
-            try
-            {
-                Directory.CreateDirectory(FailedFolder);
-                string target = Path.Combine(FailedFolder, Path.GetFileName(file));
-                if (File.Exists(target))
-                {
-                    target = Path.Combine(FailedFolder, Path.GetFileNameWithoutExtension(file) + "-" + DateTime.Now.ToString("yyyyMMddHHmmss") + ".zip");
-                }
-                File.Move(file, target);
-                File.WriteAllText(target + ".txt", reason + Environment.NewLine);
-            }
-            catch (Exception e)
-            {
-                Plugin.Log.Error("Could not move " + Path.GetFileName(file) + " to " + FailedFolder + ": " + e.Message);
-            }
-        }
 
         // ---------------------------------------------------------------- Sending in game
 

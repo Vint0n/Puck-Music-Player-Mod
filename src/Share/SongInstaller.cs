@@ -1,5 +1,7 @@
 using System;
 using System.IO;
+using System.Linq;
+using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using PuckMusicPlayer.Import;
 
@@ -16,6 +18,9 @@ namespace PuckMusicPlayer.Share
         public const int MaxJsonBytes = 64 * 1024;
 
         public const long MaxCoverBytes = 16L * 1024 * 1024;
+
+        /// <summary>Biggest audio file accepted from another player.</summary>
+        public const long MaxSongBytes = 200L * 1024 * 1024;
 
         private readonly string musicDirectory;
         private readonly string stagingDirectory;
@@ -180,6 +185,67 @@ namespace PuckMusicPlayer.Share
         private static bool SameRoot(string a, string b)
         {
             return string.Equals(Path.GetPathRoot(Path.GetFullPath(a)), Path.GetPathRoot(Path.GetFullPath(b)), StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    /// <summary>The files of a song folder, picked the way Puck picks them (first of each kind by name).</summary>
+    public class SongFiles
+    {
+        public string Audio { get; private set; }
+
+        public string Json { get; private set; }
+
+        public string Cover { get; private set; }
+
+        public static SongFiles In(string folder)
+        {
+            string[] all = Directory.GetFiles(folder);
+            Array.Sort(all, StringComparer.Ordinal);
+            return new SongFiles
+            {
+                Audio = all.FirstOrDefault(SongInstaller.IsAudio),
+                Json = all.FirstOrDefault(f => string.Equals(Path.GetExtension(f), ".json", StringComparison.OrdinalIgnoreCase)),
+                Cover = all.FirstOrDefault(SongInstaller.IsImage),
+            };
+        }
+
+        /// <summary>The song as it's described to other players: its json's fields, and the audio's size.</summary>
+        public SharedSong Describe(string id, bool includeSize)
+        {
+            SharedSong song = new SharedSong { Id = id };
+            if (Json != null)
+            {
+                try
+                {
+                    if (new FileInfo(Json).Length <= SongInstaller.MaxJsonBytes)
+                    {
+                        Newtonsoft.Json.Linq.JObject json = Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(Json));
+                        song.Artist = Text(json, "artist");
+                        song.Name = Text(json, "name");
+                        song.Link = Text(json, "link");
+                        song.Drop = Text(json, "drop");
+                    }
+                }
+                catch (Exception e) when (e is IOException || e is JsonException)
+                {
+                }
+            }
+            if (includeSize && Audio != null)
+            {
+                song.Size = new FileInfo(Audio).Length;
+            }
+            return song;
+        }
+
+        private static string Text(Newtonsoft.Json.Linq.JObject json, string key)
+        {
+            Newtonsoft.Json.Linq.JToken token = json[key];
+            if (token == null || token.Type == Newtonsoft.Json.Linq.JTokenType.Null)
+            {
+                return null;
+            }
+            string value = token.Type == Newtonsoft.Json.Linq.JTokenType.String ? (string)token : token.ToString();
+            return string.IsNullOrWhiteSpace(value) ? null : value;
         }
     }
 }

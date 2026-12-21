@@ -74,13 +74,8 @@ part is the shuffled order, and it's shuffled again every time the playlist star
 
 ## Sharing playlists
 
-Open a playlist and press the **Share** button in its header. There are three ways to share:
+Open a playlist and press the **Share** button in its header to send it to another player with the mod:
 
-- **Share code:** copies a line of text (starting `PMP1-`) with the playlist's song names, drops, links and cover song, but no music or images.
-  Paste it in Discord or anywhere. Your friend copies it and clicks **Paste share code** in the sidebar: they get a
-  playlist of the songs they already have, and the songs they're missing join it by themselves once they import them.
-- **Song pack:** saves one `.zip` with the songs, their covers and drops, and the playlist's cover image, in `Puck/MusicPlayer/Shared/`. Send it any way
-  you like. Your friend drops the zip in their `Import` folder and gets the songs and the playlist. Any zip of mp3s works too.
 - **Send to a player:** players with the mod in your server, and Steam friends playing Puck with the mod, are listed.
   Click **Send** and they get an offer at the top of their player panel (and a line in chat). They choose to get the
   songs they're missing, just the playlist, or nothing (the playlist's cover comes either way). Songs go straight between you over Steam's own networking,

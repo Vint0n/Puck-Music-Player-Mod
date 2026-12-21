@@ -562,7 +562,7 @@ namespace PuckMusicPlayer.Share
             switch (kind)
             {
                 case FileKind.Audio:
-                    limit = Math.Min(transfer.Playlist.Songs[song].Size, SongPack.MaxSongBytes);
+                    limit = Math.Min(transfer.Playlist.Songs[song].Size, SongInstaller.MaxSongBytes);
                     name = extension == ".ogg" ? "song.ogg" : extension == ".mp3" ? "song.mp3" : null;
                     break;
                 case FileKind.Json:

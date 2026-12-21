@@ -174,18 +174,10 @@ reordered and trimmed from the Queue page. A queued song playing doesn't move th
 playlist carries on where it was; Previous from a queued song goes back to the playlist's song.
 
 ### 5. Sharing (`src/Share/`)
-Three ways, all using the same matching: a shared song is found in the listener's library by folder name, else by
-artist and title with case, accents and punctuation ignored (`SongKey`, `LibraryMatcher`).
+Playlists are sent straight to another player (below). A shared song is found in the listener's library by folder
+name, else by artist and title with case, accents and punctuation ignored (`SongKey`, `LibraryMatcher`). Songs the
+listener chose not to get go in `share.json` (`PendingSongs`) and join the playlist when a matching song turns up.
 
-- **Share code** (`ShareCode`): the playlist's songs as compact json (`[artist, name, drop, link, id]`), deflated, in
-  url-safe base64, after `PMP1-`. No audio, so 25 songs fit in a Discord message. Pasting builds the playlist from the
-  songs the listener has; the rest go in `share.json` (`PendingSongs`) and are added when a matching song turns up.
-- **Song pack** (`SongPack`, `Zip`): a zip with `puck-music-pack.json` (the playlist) and each song folder as it is in
-  `Puck/Music`, so drops and covers come along. The mod writes and reads zips itself (stored entries; deflated ones
-  from other tools are read too) so it stays one DLL. Zips dropped in `Import/` are installed by `ShareService` on its
-  own thread; the importer ignores zips. A folder in the zip with one mp3 or ogg is a song folder; loose mp3s are put
-  in `Import/` for the importer. Songs the listener has are skipped. Entry paths are never trusted (`..`, absolute
-  paths and `__MACOSX` are ignored; folder names go through the same sanitising as imports).
 - **Direct send** (`ShareProtocol`, `SteamShareTransport`): Steam's `ISteamNetworkingMessages`, relayed by Steam, on
   the mod's own channel. Puck's game traffic uses Unity Transport, not this API, and the game server is not involved,
   so it works on vanilla servers and between friends in the menus.

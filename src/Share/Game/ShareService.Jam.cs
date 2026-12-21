@@ -22,6 +22,7 @@ namespace PuckMusicPlayer.Share.Game
         private const float FollowThresholdSeconds = 1.0f;
         private const float FollowSettleSeconds = 3f;
         private const double FetchRetrySeconds = 60;
+        private const double NowPlayingRetrySeconds = 15;
 
         private JamSession jam;
         private List<string> jamSongsSet;
@@ -146,6 +147,7 @@ namespace PuckMusicPlayer.Share.Game
             controller.JamActive = false;
             controller.JamFollowing = false;
             jamLocalIds.Clear();
+            JamWaitingFor = null;
             if (jamSongsSet != null)
             {
                 jamSongsSet = null;
@@ -244,7 +246,14 @@ namespace PuckMusicPlayer.Share.Game
             LibraryMatcher matcher = null;
             double now = Time.unscaledTimeAsDouble;
             Dictionary<ulong, List<int>> fetch = new Dictionary<ulong, List<int>>();
-            foreach (JamEntry entry in jam.Queue)
+            // Start from the song playing now, so the one everyone's hearing arrives first.
+            List<JamEntry> ordered = new List<JamEntry>(jam.Queue);
+            int playing = ordered.FindIndex(e => e.Id == jam.NowEntry);
+            if (playing > 0)
+            {
+                ordered = ordered.Skip(playing).Concat(ordered.Take(playing)).ToList();
+            }
+            foreach (JamEntry entry in ordered)
             {
                 if (jamLocalIds.TryGetValue(entry.Id, out string known) && controller.FindSong(known) != null)
                 {
@@ -260,8 +269,9 @@ namespace PuckMusicPlayer.Share.Game
                     changed = true;
                     continue;
                 }
-                if (entry.Owner != transport.LocalId && (!jamFetchAskedAt.TryGetValue(entry.Id, out double asked) || now - asked > FetchRetrySeconds)
-                    && !protocol.Transfers.Any(t => t.IsJam && !t.IsFinished && t.Peer == entry.Owner))
+                double retry = entry.Id == jam.NowEntry ? NowPlayingRetrySeconds : FetchRetrySeconds;
+                if (entry.Owner != transport.LocalId && (!jamFetchAskedAt.TryGetValue(entry.Id, out double asked) || now - asked > retry)
+                    && !IsOnItsWay(entry))
                 {
                     jamFetchAskedAt[entry.Id] = now;
                     if (!fetch.TryGetValue(entry.Owner, out List<int> ids))
@@ -280,6 +290,19 @@ namespace PuckMusicPlayer.Share.Game
                 SyncJamQueue();
             }
         }
+
+        /// <summary>True while a Jam transfer that includes this entry's song is running.</summary>
+        private bool IsOnItsWay(JamEntry entry)
+        {
+            return protocol.Transfers.Any(t => t.IsJam && !t.IsFinished && t.Peer == entry.Owner
+                && t.Playlist.Songs.Any(s => string.Equals(s.Id, entry.Song.Id, StringComparison.OrdinalIgnoreCase)));
+        }
+
+        /// <summary>
+        /// Member: the queue entry the host is playing that the listener doesn't have yet, or null. Their music is
+        /// paused until it arrives, then it starts at the host's position.
+        /// </summary>
+        public JamEntry JamWaitingFor { get; private set; }
 
         /// <summary>Makes the player's queue match the shared queue (the songs the listener has, in queue order).</summary>
         private void SyncJamQueue()
@@ -351,12 +374,31 @@ namespace PuckMusicPlayer.Share.Game
             if (followEntry < 0)
             {
                 followPending = false;
+                JamWaitingFor = null;
                 controller.FollowPlayState(false);
                 return;
             }
             if (!jamLocalIds.TryGetValue(followEntry, out string id) || controller.FindSong(id) == null)
             {
-                return; // still on its way; follow once it's here
+                // The host moved on to a song the listener doesn't have yet. Don't stay on the old song: pause, fetch
+                // the new one first, and start it at the host's position once it's here.
+                JamEntry waiting = jam.Entry(followEntry);
+                if (JamWaitingFor != waiting)
+                {
+                    JamWaitingFor = waiting;
+                    if (controller.IsPlaying)
+                    {
+                        controller.FollowPlayState(false);
+                    }
+                    jamTickAt = 0f;
+                    OnChanged();
+                }
+                return;
+            }
+            if (JamWaitingFor != null)
+            {
+                JamWaitingFor = null;
+                OnChanged();
             }
             followPending = false;
             float target = followPosition + (followPlaying ? Time.unscaledTime - followReceivedAt : 0f);

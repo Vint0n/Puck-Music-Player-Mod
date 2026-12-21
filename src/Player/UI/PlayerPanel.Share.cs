@@ -10,7 +10,7 @@ namespace PuckMusicPlayer.Player.UI
 {
     /// <summary>
     /// Sharing's parts of the panel: the Share button and card on a playlist page, incoming offers and
-    /// transfers at the top of every page, Paste share code in the sidebar, and a Sharing section in Settings.
+    /// transfers at the top of every page, the Jam in the sidebar, and a Sharing section in Settings.
     /// Owned by sharing; PlayerPanel.cs only calls these hooks.
     /// </summary>
     internal partial class PlayerPanel
@@ -98,7 +98,6 @@ namespace PuckMusicPlayer.Player.UI
             {
                 return;
             }
-            sidebar.Add(NavItem(IconKind.Download, "Paste share code", "Add a friend's playlist", false, false, share.PasteShareCode));
             JamSession jam = share.Jam;
             if (jam != null)
             {
@@ -145,10 +144,6 @@ namespace PuckMusicPlayer.Player.UI
                     share.SaveSettings();
                 }));
             }
-            VisualElement packs = SettingRow();
-            packs.Add(SettingText("Song packs", "Packs you export are saved in Puck/MusicPlayer/Shared. To add a pack a friend sent you, drop the .zip in the Import folder."));
-            packs.Add(Ui.Button("OPEN FOLDER", ShareService.OpenSharedFolder, false, 12));
-            container.Add(packs);
         }
 
         partial void RenderNotices(VisualElement container)
@@ -303,16 +298,8 @@ namespace PuckMusicPlayer.Player.UI
                 return card;
             }
 
-            card.Add(ShareOption("Share code", "A line of text with the song names, not the music. Paste it in Discord or anywhere; "
-                + "friends with the mod use Paste share code. They get the songs they already have, and the rest join once they import them.",
-                Ui.Button("COPY CODE", () => share.CopyShareCode(playlistName), true, 12)));
-
-            Button export = Ui.Button(share.IsExporting ? "SAVING..." : "EXPORT", () => share.ExportPack(playlistName), false, 12);
-            export.SetEnabled(!share.IsExporting);
-            card.Add(ShareOption("Song pack", "One .zip with the " + ShareService.Plural(shareCardSongs, "song") + ", covers and drops ("
-                + ShareService.Megabytes(shareCardBytes) + "). Send it any way you like; your friend drops it in their Import folder.", export));
-
-            card.Add(Ui.Label("Send to a player", 13, bold: true));
+            card.Add(Wrapped("Send it to a player with the mod. They choose to take the songs they don't have ("
+                + ShareService.Plural(shareCardSongs, "song") + " in all, " + ShareService.Megabytes(shareCardBytes) + "), just the playlist, or nothing.", 12, muted: true));
             if (!share.CanSendDirect)
             {
                 card.Add(Wrapped("Sending in game needs Steam, which isn't running.", 12, muted: true));
@@ -418,6 +405,16 @@ namespace PuckMusicPlayer.Player.UI
             {
                 // The Jam's card is on the Queue page.
                 jamCardOpen = false;
+                JamEntry waiting = share.JamWaitingFor;
+                if (waiting != null)
+                {
+                    VisualElement row = NoticeRow();
+                    Label text = Wrapped("Getting " + waiting.Song.DisplayName + " for the Jam. It starts where everyone else is as soon as it's here.", 12);
+                    text.style.flexGrow = 1;
+                    text.style.flexShrink = 1;
+                    row.Add(text);
+                    container.Add(row);
+                }
                 return;
             }
             if (!jamCardOpen || page != Page.Playlist)
@@ -508,22 +505,6 @@ namespace PuckMusicPlayer.Player.UI
         private static bool IsWebLink(string link)
         {
             return Uri.TryCreate(link, UriKind.Absolute, out Uri uri) && (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp);
-        }
-
-        private static VisualElement ShareOption(string name, string description, Button button)
-        {
-            VisualElement row = Ui.Row();
-            row.style.marginTop = 6;
-            row.style.marginBottom = 8;
-            VisualElement text = Ui.Column();
-            text.style.flexGrow = 1;
-            text.style.flexShrink = 1;
-            text.style.marginRight = 10;
-            text.Add(Ui.Label(name, 13, bold: true));
-            text.Add(Wrapped(description, 12, muted: true));
-            row.Add(text);
-            row.Add(button);
-            return row;
         }
 
         private static VisualElement NoticeRow()
