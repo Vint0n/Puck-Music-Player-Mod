@@ -533,7 +533,8 @@ namespace PuckMusicPlayer.Player.UI
             row.style.marginLeft = 20;
             row.style.marginRight = 20;
             row.style.marginTop = 10;
-            row.style.backgroundColor = new Color(0.25f, 0.55f, 1f, 0.12f);
+            Color accent = Ui.AccentColor;
+            row.style.backgroundColor = new Color(accent.r, accent.g, accent.b, 0.12f);
             Ui.SetRadius(row.style, 8f);
             return row;
         }

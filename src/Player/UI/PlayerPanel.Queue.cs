@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using PuckMusicPlayer.Player.Core;
+using PuckMusicPlayer.Player.Game;
 using PuckMusicPlayer.Share;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -158,7 +159,7 @@ namespace PuckMusicPlayer.Player.UI
             Ui.SetPadding(row.style, 6f);
             row.style.marginBottom = 2;
             Ui.SetRadius(row.style, 6f);
-            row.style.backgroundColor = highlight ? new Color(1f, 1f, 1f, 0.10f) : new Color(1f, 1f, 1f, 0.03f);
+            row.style.backgroundColor = highlight ? Ui.Overlay(0.10f) : Ui.Overlay(0.03f);
             if (handle != null)
             {
                 row.Add(handle);
