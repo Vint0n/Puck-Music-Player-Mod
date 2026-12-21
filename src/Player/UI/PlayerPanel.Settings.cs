@@ -230,7 +230,7 @@ namespace PuckMusicPlayer.Player.UI
             scroll.Add(SectionTitle("Mini player"));
             MiniPlayerMode mode = settings.MiniPlayer.Mode;
             scroll.Add(ChoiceRow("Now-playing card",
-                "Drag it by the song name to move it anywhere, whenever the mouse is free (menus, pause menu, or with this window open).",
+                "Drag it by the song name to move it anywhere, whenever the mouse is free (menus, pause menu, or with this window open). Its X hides it until the next song.",
                 ("Pop up for each song", mode == MiniPlayerMode.PopUp, () => controller.SetMiniPlayerMode(MiniPlayerMode.PopUp)),
                 ("Always on", mode == MiniPlayerMode.AlwaysOn, () => controller.SetMiniPlayerMode(MiniPlayerMode.AlwaysOn)),
                 ("Off", mode == MiniPlayerMode.Off, () => controller.SetMiniPlayerMode(MiniPlayerMode.Off)),

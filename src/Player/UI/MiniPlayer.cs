@@ -36,6 +36,9 @@ namespace PuckMusicPlayer.Player.UI
         private Vector2 dragStartPointer;
         private Vector2 dragStartPosition;
 
+        /// <summary>Closed with its X: hidden until the next song starts.</summary>
+        private bool dismissed;
+
         private Song shownSong;
         private bool shownPlaying;
 
@@ -43,7 +46,7 @@ namespace PuckMusicPlayer.Player.UI
         {
             get
             {
-                if (controller == null)
+                if (controller == null || dismissed)
                 {
                     return false;
                 }
@@ -84,6 +87,15 @@ namespace PuckMusicPlayer.Player.UI
             Ui.ThemeChanged -= OnThemeChanged;
             UIManager.UnregisterView(this);
             base.OnDestroy();
+        }
+
+        /// <summary>The X: hides the card until the next song, in pop-up and always-on mode alike.</summary>
+        private void Dismiss()
+        {
+            dismissed = true;
+            visibleUntil = 0f;
+            isPointerOver = false;
+            MarkDirty();
         }
 
         /// <summary>Shows the card for a few seconds in pop-up mode.</summary>
@@ -165,6 +177,7 @@ namespace PuckMusicPlayer.Player.UI
             top.Add(linkButton);
             top.Add(Icons.Button(IconKind.Folder, () => panel?.OpenImportFolderFromButton(), "Add songs (opens the import folder)", 30));
             top.Add(Icons.Button(IconKind.Menu, () => panel?.Toggle(), "Open the music player", 30));
+            top.Add(Icons.Button(IconKind.Close, Dismiss, "Hide until the next song", 30));
             card.Add(top);
 
             VisualElement progressRow = Ui.Row();
@@ -223,6 +236,10 @@ namespace PuckMusicPlayer.Player.UI
             bool playing = controller.IsPlaying;
             if (song != shownSong || playing != shownPlaying)
             {
+                if (song != shownSong)
+                {
+                    dismissed = false;
+                }
                 if (song != null)
                 {
                     PopUp();
